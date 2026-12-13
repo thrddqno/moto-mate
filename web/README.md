@@ -1,17 +1,9 @@
-# Moto Mate Web
+# Moto Mate web
+Run npm install, then npm run dev. Copy .env.example to .env and supply Firebase public application configuration and API URL. Backend must allow the frontend origin with credentialed CORS. Cookie security settings must match the deployment protocol.
 
-React + Vite Progressive Web App for Moto Mate.
+Checks: npm test -- --run; npm run lint; npm run build.
+Browser tests: start Vite on 127.0.0.1:5174, then npx playwright test tests/routes.spec.ts. Tests intercept API requests and use synthetic identities only.
 
-## Commands
+See DESIGN.md and API.md. App data requires a network connection. PWA caching applies to assets only.
 
-- `npm run dev` starts the local Vite server.
-- `npm run build` runs TypeScript and creates the production PWA build.
-- `npm run preview` serves the production build locally.
-- `npm run lint` checks the frontend source.
-- `npm test` runs Vitest.
-
-## Environment
-
-Copy `.env.example` to `.env.local` and fill in Firebase Web SDK values plus the backend URL.
-
-The default API URL is `http://localhost:8081/api/v1`.
+Pass 2 uses checked-in shadcn/Radix components and Tailwind semantic tokens. See DESIGN.md for the component/dependency decisions and VERIFICATION.md for exact commands, screenshot inventory and verification limits. Playwright now starts its own isolated Vite server on port 5174.
