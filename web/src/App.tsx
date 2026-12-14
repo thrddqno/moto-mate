@@ -412,7 +412,7 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_310px]">
+              <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_clamp(360px,30%,440px)]">
                 <div className="min-w-0 space-y-4">
                   <Panel
                     title="Maintenance runway"
@@ -503,7 +503,7 @@ export default function App() {
                     <Recent logs={logs} bikes={bs} />
                   )}
                 </div>
-                <div className="space-y-4">
+                <div className="min-w-0 space-y-4">
                   {bs
                     .filter((b) => !filter || b.id === filter)
                     .map((b) => (

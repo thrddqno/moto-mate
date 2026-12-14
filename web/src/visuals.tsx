@@ -260,7 +260,7 @@ export function OdometerChart({
             </div>
             <svg
               viewBox="0 0 340 115"
-              className="w-full"
+              className="block w-full"
               role="img"
               aria-label={
                 b.name +
@@ -363,7 +363,7 @@ export function MonthChart({
             .map((v, i) => months[i] + ": " + (spend ? money(v) : number(v)))
             .join("; ")
         }
-        className="w-full"
+        className="block w-full"
       >
         <text x="0" y="12" fontSize="11" fill="var(--muted-foreground)">
           {spend ? "PHP" : "Services"} · max {number(max)}
