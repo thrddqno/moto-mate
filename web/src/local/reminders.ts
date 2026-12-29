@@ -52,6 +52,8 @@ export async function scheduleReminders(store: Store) {
         title,
         body,
         schedule: { at, allowWhileIdle: true },
+        // Otherwise Android's alarm settings open on every save.
+        isExactNotification: false,
       })),
     });
 }

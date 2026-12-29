@@ -36,7 +36,12 @@ export async function syncOnce(store: Store, send: Send) {
     waiting = true;
   while (waiting) {
     const ops = await waitingOps(store);
-    const { status, data } = await send(url, token, ops);
+    const { status, data } = await send(url, token, ops).catch((cause) => {
+      throw new Error(
+        "Could not reach the server. Check the address, and that it is on and on the same network.",
+        { cause },
+      );
+    });
     if (status === 401) throw new Error("The server did not accept the token");
     const snapshot = (data as ApiResponse<Snapshot> | null)?.data;
     // Another device on a different network may answer at the same address.

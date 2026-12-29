@@ -290,6 +290,13 @@ it.each([
     expect(await waitingOps(store)).toHaveLength(1);
   },
 );
+it("explains when the server cannot be reached and keeps the queue", async () => {
+  await addBike();
+  await expect(
+    syncOnce(store, () => Promise.reject(new Error("ECONNREFUSED"))),
+  ).rejects.toThrow("Could not reach the server");
+  expect(await waitingOps(store)).toHaveLength(1);
+});
 it("sends long queues in batches", async () => {
   const bike = await addBike(),
     sent: Op[][] = [];

@@ -136,24 +136,27 @@ export function Overlay({
       <Drawer.Root open onOpenChange={(v) => !v && close()}>
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[94dvh] overflow-y-auto rounded-t-xl border bg-card p-5 pb-[max(20px,var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
-            <div className="mb-4 flex items-center justify-between">
-              <Drawer.Title className="text-lg font-semibold">
-                {title}
-              </Drawer.Title>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Close"
-                onClick={close}
-              >
-                ×
-              </Button>
+          {/* Scrolls inside, because the drawer pads itself with a tall filler that must not be scrollable. */}
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-24px-var(--safe-area-inset-top,env(safe-area-inset-top)))] flex-col rounded-t-xl border bg-card">
+            <div className="min-h-0 overflow-y-auto p-5 pb-[max(20px,var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
+              <div className="mb-4 flex items-center justify-between">
+                <Drawer.Title className="text-lg font-semibold">
+                  {title}
+                </Drawer.Title>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close"
+                  onClick={close}
+                >
+                  ×
+                </Button>
+              </div>
+              <Drawer.Description className="sr-only">
+                {title} form
+              </Drawer.Description>
+              {children}
             </div>
-            <Drawer.Description className="sr-only">
-              {title} form
-            </Drawer.Description>
-            {children}
           </Drawer.Content>
         </Drawer.Portal>
       </Drawer.Root>

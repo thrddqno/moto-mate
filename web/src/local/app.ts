@@ -22,6 +22,10 @@ export function phoneStore() {
     };
     return store;
   });
+  // Lets Retry try again instead of repeating the first failure.
+  opened.catch(() => {
+    opened = undefined;
+  });
   return opened;
 }
 // Native HTTP, because the WebView's own page is HTTPS and may not call a plain HTTP address.
@@ -37,8 +41,12 @@ const send: Send = (url, token, ops) =>
     readTimeout: 30000,
   });
 
+let prepared: Promise<void> = Promise.resolve();
+/** One at a time, so an older run cannot undo a newer one. */
+const afterChange = (store: Store) =>
+  (prepared = prepared.then(() => prepareForClosing(store)));
 /** Leaves waiting changes where SyncWorker can send them while the app is closed. */
-async function afterChange(store: Store) {
+async function prepareForClosing(store: Store) {
   try {
     const { url, token } = await store.meta(),
       ops = url && token ? await waitingOps(store) : [];
