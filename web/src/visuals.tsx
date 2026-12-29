@@ -26,7 +26,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={"min-w-0 rounded-lg border bg-card p-4 " + className}>
+    <section className={"min-w-0 rounded-lg border bg-card p-4 max-md:rounded-3xl max-md:border-0 " + className}>
       {title && (
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2>{title}</h2>

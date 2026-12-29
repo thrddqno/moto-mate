@@ -33,6 +33,9 @@
   --paused: #b5b0a6;
   --neutral-bar: #81796b;
   --radius: 0.5rem;
+  /* Capacitor sets the first on phones; browsers know the second. */
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
   color-scheme: dark;
 }
 [data-theme="light"] {
@@ -173,8 +176,64 @@
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12'%3E%3Cpath d='M-6 6Q0 -1 6 6T18 6T30 6' fill='none' stroke='%23000' stroke-width='4'/%3E%3C/svg%3E")
     left center / 24px 12px repeat-x;
 }
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
 @media (max-width: 767px) {
   :root {
     --radius: 1rem;
+  }
+  /* Controls show their own pressed state, so the system's blue flash and text selection only get in the way. */
+  a,
+  button {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+  }
+  [data-slot="button"] {
+    transition:
+      scale 400ms var(--spring),
+      background-color 150ms linear,
+      opacity 150ms linear;
+  }
+  [data-slot="button"]:active {
+    scale: 0.95;
+  }
+  /* A sheet's one main action, in reach of the thumb. */
+  form footer {
+    border-top: 0;
+    padding-top: 0.25rem;
+  }
+  form footer [data-slot="button"] {
+    flex: 1;
+    min-height: 3.25rem;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  [data-slot="dropdown-menu-content"][data-state="open"],
+  [data-slot="alert-dialog-content"][data-state="open"] {
+    animation: pop-in 180ms ease-out;
+  }
+  [data-slot="select-content"][data-state="open"],
+  [data-slot="alert-dialog-overlay"][data-state="open"] {
+    animation: fade-in 150ms ease-out;
+  }
+  [data-slot="dropdown-menu-content"][data-state="closed"],
+  [data-slot="alert-dialog-content"][data-state="closed"],
+  [data-slot="alert-dialog-overlay"][data-state="closed"] {
+    animation: fade-out 100ms ease-in;
   }
 }

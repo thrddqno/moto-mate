@@ -11,7 +11,7 @@ import type {
   ServiceLog,
 } from "../types";
 import { schema, type Db } from "./db";
-import { upcomingReminders } from "./reminders";
+import { remindersOn, setReminders, upcomingReminders } from "./reminders";
 import { addDays, dashboardItem, detailStatus, withNextDue } from "./rules";
 import { Store, type Op, type Snapshot } from "./store";
 import { systemTemplates } from "./templates";
@@ -350,6 +350,28 @@ it("schedules a daily summary only for days with something due", async () => {
   expect(plan([{ ...dated, isActive: false }])).toEqual([]);
   // Today's 8:00 has passed.
   expect(plan([dated], 30)[0].at).toEqual(new Date(2026, 11, 30, 8, 0));
+});
+it("cancels planned reminders when they are switched off", async () => {
+  const cancel = vi.fn(),
+    schedule = vi.fn(),
+    planned = [{ id: 1 }];
+  vi.doMock("@capacitor/local-notifications", () => ({
+    LocalNotifications: {
+      checkPermissions: async () => ({ display: "granted" }),
+      requestPermissions: async () => ({ display: "granted" }),
+      getPending: async () => ({ notifications: planned }),
+      cancel,
+      schedule,
+    },
+  }));
+  expect(await remindersOn(store)).toBe(true);
+  await setReminders(store, false);
+  expect(await remindersOn(store)).toBe(false);
+  expect(cancel).toHaveBeenCalledWith({ notifications: planned });
+  expect(schedule).not.toHaveBeenCalled();
+  await setReminders(store, true);
+  expect(await remindersOn(store)).toBe(true);
+  vi.doUnmock("@capacitor/local-notifications");
 });
 it("bundles exactly the templates the server is seeded with", () => {
   const sql = readFileSync(

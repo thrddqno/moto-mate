@@ -32,7 +32,7 @@ test("opens locally without sign-in, redirects obsolete login URL and has no log
   ).toBeVisible();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Display preferences", exact: true }),
+    page.getByRole("heading", { name: "Preferences", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Sign out", exact: true }),

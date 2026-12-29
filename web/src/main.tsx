@@ -23,9 +23,16 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <App />
         <Toaster
           position="top-right"
-          mobileOffset={{
-            top: "calc(16px + var(--safe-area-inset-top, env(safe-area-inset-top)))",
-          }}
+          mobileOffset={{ top: "calc(16px + var(--safe-top))" }}
+          style={
+            {
+              "--normal-bg": "var(--popover)",
+              "--normal-text": "var(--popover-foreground)",
+              "--normal-border": "var(--border)",
+              "--border-radius": "var(--radius)",
+              fontFamily: "var(--font-sans)",
+            } as React.CSSProperties
+          }
         />
       </BrowserRouter>
     </QueryClientProvider>

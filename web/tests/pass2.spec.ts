@@ -204,7 +204,7 @@ test("confirm deletes and mileage corrections; schedule type clears fields", asy
     .click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   expect(writes).toBe(0);
-  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await page.getByRole("button", { name: "Remove schedule", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(writes).toBe(1);
   await page
@@ -217,15 +217,15 @@ test("confirm deletes and mileage corrections; schedule type clears fields", asy
     .click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   expect(writes).toBe(1);
-  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await page.getByRole("button", { name: "Save lower reading", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(writes).toBe(2);
   await page.goto(base + "/bikes/" + bike.id + "/schedules/new");
   await page.getByLabel("Interval type").click();
-  await page.getByRole("option", { name: "BOTH", exact: true }).click();
+  await page.getByRole("option", { name: /whichever is first/ }).click();
   await expect(page.getByLabel("Every (km)")).toBeVisible();
   await page.getByLabel("Interval type").click();
-  await page.getByRole("option", { name: "DATE", exact: true }).click();
+  await page.getByRole("option", { name: "Time", exact: true }).click();
   await expect(page.getByLabel("Every (km)")).toHaveCount(0);
 });
 test("desktop palette and focus recovery", async ({ page }) => {
@@ -429,7 +429,7 @@ test("full-width shell, simple settings, and unclipped history", async ({
   expect((await page.locator("aside").boundingBox())?.x).toBe(0);
   await page.goto(base + "/settings");
   await expect(
-    page.getByRole("heading", { name: "Display preferences", exact: true }),
+    page.getByRole("heading", { name: "Preferences", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Owner", exact: true }),

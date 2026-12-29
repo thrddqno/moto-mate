@@ -3,6 +3,7 @@ package com.thrddqno.motomate;
 import android.content.Intent;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -17,5 +18,25 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         SyncWorker.schedule(this);
+        getOnBackPressedDispatcher().addCallback(
+            this,
+            new OnBackPressedCallback(true) {
+                @Override
+                public void handleOnBackPressed() {
+                    goBack();
+                }
+            }
+        );
+    }
+
+    /** Closes a sheet or goes up a page, as src/local/back.ts decides; otherwise leaves the app. */
+    private void goBack() {
+        getBridge()
+            .getWebView()
+            .evaluateJavascript("!!window.phoneBack && window.phoneBack()", (handled) -> {
+                if (!"true".equals(handled)) {
+                    moveTaskToBack(true);
+                }
+            });
     }
 }
