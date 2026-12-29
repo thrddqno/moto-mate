@@ -53,6 +53,21 @@ export const readFields = (fields: Field[], form: FormData): FieldValues =>
     }),
   );
 
+/** What is wrong with an input, in the same words in every browser. */
+export function problem(input: HTMLInputElement | HTMLTextAreaElement) {
+  const v = input.validity,
+    { min, max } = input as HTMLInputElement;
+  return v.valueMissing
+    ? "This field is required."
+    : v.badInput
+      ? "Enter a number."
+      : v.rangeUnderflow
+        ? "Enter " + min + " or more."
+        : v.rangeOverflow
+          ? "Enter " + max + " or less."
+          : input.validationMessage;
+}
+
 export const bikeFields: Field[] = [
   {
     name: "name",

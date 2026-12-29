@@ -1,5 +1,4 @@
-import { Fragment } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, type ReactNode } from "react";
 import {
   Table,
   TableHeader,
@@ -16,20 +15,19 @@ import type { Motorcycle, ServiceLog } from "./types";
 export function HistoryTable({
   logs,
   bikes,
+  empty,
 }: {
   logs: ServiceLog[];
   bikes: Motorcycle[];
+  /** Shown when there is nothing to list. */
+  empty?: ReactNode;
 }) {
   const visits = groupVisits(logs),
     hasCost = logs.some((l) => l.cost != null),
     hasBike = bikes.length > 1,
     columns = 4 + Number(hasCost) + Number(hasBike);
   if (!logs.length)
-    return (
-      <Empty action={<Link to="/dashboard">Log a service</Link>}>
-        No service records match these filters.
-      </Empty>
-    );
+    return empty || <Empty>No service records match these filters.</Empty>;
   return (
     <div>
       {!hasCost && (
@@ -51,7 +49,7 @@ export function HistoryTable({
           {hasCost && <col style={{ width: 110 }} />}
           {hasBike && <col style={{ width: 140 }} />}
         </colgroup>
-        <TableHeader className="bg-card">
+        <TableHeader className="bg-card xl:sticky xl:top-[75px] xl:z-[1] xl:shadow-[0_1px_var(--border)]">
           <TableRow>
             <TableHead>Date</TableHead>
             <TableHead className="text-right">

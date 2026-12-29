@@ -92,9 +92,9 @@ export function Section({
     </section>
   );
 }
-/** Rows that read as one block: round outside, nearly square between. */
+/** Rows that read as one block. On phones round outside and nearly square between, elsewhere divided by lines. */
 export const Rows = ({ children }: { children: ReactNode }) => (
-  <ul className="grid grid-cols-1 gap-0.5 overflow-hidden rounded-3xl *:overflow-hidden *:rounded-md">
+  <ul className="grid grid-cols-1 max-md:gap-0.5 max-md:overflow-hidden max-md:rounded-3xl max-md:*:overflow-hidden max-md:*:rounded-md md:divide-y">
     {children}
   </ul>
 );
@@ -103,15 +103,19 @@ export function Empty({
   children,
   action,
 }: {
-  /** Shown on phones. */
   icon?: LucideIcon;
   children: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3 p-5 text-center max-md:flex-col">
+    <div
+      className={
+        "flex flex-wrap items-center justify-center gap-3 p-5 text-center " +
+        (Icon ? "flex-col md:py-10" : "max-md:flex-col")
+      }
+    >
       {Icon && (
-        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-primary md:hidden">
+        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-primary">
           <Icon className="size-6" />
         </span>
       )}
@@ -149,7 +153,6 @@ export function Loading() {
     </div>
   );
 }
-const sheetExit = 300;
 export function Overlay({
   title,
   close,
@@ -158,7 +161,7 @@ export function Overlay({
 }: {
   title: string;
   close: () => void;
-  /** Receives the way to close it, which on phones first slides the sheet out. */
+  /** Receives the way to close it, which first plays the closing animation. */
   children: (close: () => void) => ReactNode;
   side?: boolean;
 }) {
@@ -170,16 +173,16 @@ export function Overlay({
   });
   useEffect(() => {
     if (!leaving) return;
-    const timer = setTimeout(() => closed.current(), sheetExit);
+    const timer = setTimeout(() => closed.current(), mobile ? 300 : 150);
     return () => clearTimeout(timer);
-  }, [leaving]);
+  }, [leaving, mobile]);
   const focus = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
     const original = focus.current;
     return () => original?.focus();
   }, []);
-  if (mobile) {
-    const slideOut = () => leave(true);
+  const slideOut = () => leave(true);
+  if (mobile)
     return (
       <Drawer.Root open={!leaving} onOpenChange={(v) => !v && slideOut()}>
         <Drawer.Portal>
@@ -211,23 +214,22 @@ export function Overlay({
         </Drawer.Portal>
       </Drawer.Root>
     );
-  }
   if (side)
     return (
-      <Sheet open onOpenChange={(v) => !v && close()}>
-        <SheetContent className="overflow-y-auto p-5">
-          <SheetTitle>{title}</SheetTitle>
+      <Sheet open={!leaving} onOpenChange={(v) => !v && slideOut()}>
+        <SheetContent className="overflow-y-auto bg-card p-6 sm:max-w-md">
+          <SheetTitle className="text-lg">{title}</SheetTitle>
           <SheetDescription className="sr-only">{title} form</SheetDescription>
-          {children(close)}
+          {children(slideOut)}
         </SheetContent>
       </Sheet>
     );
   return (
-    <Dialog open onOpenChange={(v) => !v && close()}>
+    <Dialog open={!leaving} onOpenChange={(v) => !v && slideOut()}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto border bg-card shadow-none sm:max-w-lg">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="sr-only">{title} form</DialogDescription>
-        {children(close)}
+        {children(slideOut)}
       </DialogContent>
     </Dialog>
   );
@@ -285,6 +287,21 @@ export function Confirm({
     </AlertDialog>
   );
 }
+export const FieldError = ({
+  id,
+  children,
+}: {
+  id?: string;
+  children: ReactNode;
+}) => (
+  <span
+    id={id}
+    role="alert"
+    className="text-sm leading-normal font-normal text-destructive"
+  >
+    {children}
+  </span>
+);
 type OptionProps = { value?: string; children?: ReactNode; label?: string };
 export function FormSelect({
   children,
@@ -295,6 +312,8 @@ export function FormSelect({
   required,
   "aria-label": ariaLabel,
 }: SelectHTMLAttributes<HTMLSelectElement>) {
+  const [missing, setMissing] = useState(false),
+    trigger = useRef<HTMLButtonElement>(null);
   const render = (nodes: ReactNode): ReactNode =>
     Children.map(nodes, (node) => {
       if (!isValidElement(node)) return null;
@@ -307,11 +326,13 @@ export function FormSelect({
           </SelectGroup>
         );
       const val = el.props.value ?? String(el.props.children);
+      // Only a prompt to choose, which must not count as an answer.
+      if (required && !val) return null;
       return (
         <SelectItem value={val || "__empty"}>{el.props.children}</SelectItem>
       );
     });
-  return (
+  const select = (
     <Select
       name={name}
       required={required}
@@ -319,16 +340,39 @@ export function FormSelect({
       defaultValue={
         defaultValue === "" ? "__empty" : (defaultValue as string | undefined)
       }
-      onValueChange={(v) =>
+      onValueChange={(v) => {
+        setMissing(false);
         onChange?.({
           target: { value: v === "__empty" ? "" : v },
-        } as React.ChangeEvent<HTMLSelectElement>)
-      }
+        } as React.ChangeEvent<HTMLSelectElement>);
+      }}
     >
-      <SelectTrigger aria-label={ariaLabel} className="w-full min-w-32 bg-card">
+      <SelectTrigger
+        ref={trigger}
+        aria-label={ariaLabel}
+        aria-invalid={missing || undefined}
+        className="w-full min-w-32 bg-card"
+      >
         <SelectValue placeholder="Choose…" />
       </SelectTrigger>
       <SelectContent>{render(children)}</SelectContent>
     </Select>
+  );
+  if (!required) return select;
+  return (
+    // Radix keeps a hidden native select for the form, which reports what is missing.
+    <span
+      className="grid gap-2"
+      onInvalidCapture={(e) => {
+        e.preventDefault();
+        setMissing(true);
+        const field = e.target as HTMLSelectElement;
+        if (field.form?.querySelector(":invalid") === field)
+          trigger.current?.focus();
+      }}
+    >
+      {select}
+      {missing && <FieldError>Choose one.</FieldError>}
+    </span>
   );
 }

@@ -92,9 +92,12 @@ Settings, the home server page and a bike's details on the phone share the parts
 
 - New editable field: add it to its list in `src/fields.ts`. It gets a row, an edit sheet and a place in the form. A new bike or reminder field also needs a value where its list is shown and support in the API and `src/local/store.ts`.
 - New on/off choice: add a `SettingsToggleRow`.
-- New page: add a `SettingsRow` with `to`, and its route in `App.tsx`.
+- New category: add it to `src/settings-pages.ts` and its rows to `Preferences.tsx`. It gets its own address, a place in the category list and one in Quick actions.
+- New page below a category: add a `SettingsRow` with `to`, and its route in `App.tsx`.
 
-This replaces the separate display-preference and reminder cards described above, on desktop as well. There is no Account group because the app has no sign-in. Settings that exist only in the Android app live in `src/local/PhoneSettings.tsx`, which the web build never loads.
+From 768px up, one category shows at a time and a field unfolds in its row: Enter saves, Esc cancels, and focus returns to the row. Phones show every category on one page and edit in a sheet. Bike details use the same rows on the bike page.
+
+This replaces the separate display-preference and reminder cards described above, on desktop as well. There are no Account, Security or Billing groups because the app has no sign-in or payments. Settings that exist only in the Android app live in `src/local/PhoneSettings.tsx`, which the web build never loads.
 
 ## Phone polish
 
@@ -102,3 +105,12 @@ This replaces the separate display-preference and reminder cards described above
 - Sheets slide out before they close, so `Overlay` hands its children the way to close it.
 - Android's back button closes what is open, then goes up a page, then leaves the app (`src/local/back.ts`).
 - A button inside a form needs `type="button"` unless it submits.
+
+## Desktop polish
+
+- The page header, the sidebar and (from 1280px) the History table header stay in view. The sidebar folds below 1024px until someone chooses otherwise, and that choice is remembered.
+- Everything that opens over the page animates from the rules in `theme.css`, by `data-slot`. The copied shadcn animation classes were removed because nothing defined them.
+- Charts are drawn at their real width (`useWidth` in `visuals.tsx`), so text stays 13px. Each value's hover and focus area is a full-height column.
+- Fields say what is wrong below themselves (`problem` in `fields.ts`). Failed saves show once, in the form.
+- Tasks are grouped by status on the Dashboard, so rows there don't repeat it. Bike pages list tasks ungrouped and do show it.
+- Loading, failed and empty are three different states: never show “none yet” before the data has arrived.

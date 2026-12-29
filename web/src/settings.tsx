@@ -1,4 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronRight, type LucideIcon } from "lucide-react";
@@ -8,12 +15,14 @@ import { Input, inputClass } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Switch } from "./components/ui/switch";
 import {
+  problem,
   readFields,
   type Field,
   type FieldValue,
   type FieldValues,
 } from "./fields";
-import { ErrorState, Overlay, Rows, Section } from "./ui";
+import { ErrorState, FieldError, Overlay, Rows } from "./ui";
+import { usePhone } from "./use-phone";
 
 /**
  * The parts every settings page is made of. To add
@@ -31,10 +40,15 @@ export function SettingsSection({
   children: ReactNode;
 }) {
   return (
-    <Section title={title}>
+    <section className="mt-7 min-w-0 md:mt-0 md:overflow-hidden md:rounded-lg md:border md:bg-card">
+      <h2 className="mb-2 flex min-h-11 items-center px-1 md:mb-0 md:min-h-13 md:border-b md:px-4">
+        {title}
+      </h2>
       <Rows>{children}</Rows>
-      {note && <p className="mt-2 px-4 text-sm">{note}</p>}
-    </Section>
+      {note && (
+        <p className="px-4 text-sm max-md:mt-2 md:border-t md:py-3">{note}</p>
+      )}
+    </section>
   );
 }
 
@@ -44,7 +58,8 @@ type RowProps = {
   /** A second line below the label. */
   detail?: ReactNode;
 };
-const rowClass = "flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left";
+const rowClass =
+  "flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left md:min-h-14 md:py-2 md:transition-colors md:focus-visible:-outline-offset-2";
 function RowText({
   icon: Icon,
   label,
@@ -79,6 +94,7 @@ export function SettingsRow({
   alert = false,
   to,
   onClick,
+  editor,
   children,
   ...text
 }: RowProps & {
@@ -87,7 +103,9 @@ export function SettingsRow({
   alert?: boolean;
   /** A path in the app, or a web address. */
   to?: string;
-  onClick?: () => void;
+  onClick?: (e: MouseEvent<HTMLElement>) => void;
+  /** Unfolds below the row; null while folded. */
+  editor?: ReactNode;
   /** Shown at the end, such as a button. */
   children?: ReactNode;
 }) {
@@ -106,7 +124,12 @@ export function SettingsRow({
         )}
         {children}
         {(to || onClick) && (
-          <ChevronRight className="-mr-1 size-5 text-muted-foreground" />
+          <ChevronRight
+            className={
+              "-mr-1 size-5 text-muted-foreground transition-transform md:size-4 " +
+              (editor ? "rotate-90" : "")
+            }
+          />
         )}
       </>
     ),
@@ -122,12 +145,18 @@ export function SettingsRow({
           {content}
         </Link>
       ) : onClick ? (
-        <button type="button" className={className} onClick={onClick}>
+        <button
+          type="button"
+          className={className}
+          aria-expanded={editor === undefined ? undefined : !!editor}
+          onClick={onClick}
+        >
           {content}
         </button>
       ) : (
         <div className={rowClass}>{content}</div>
       )}
+      {editor}
     </li>
   );
 }
@@ -145,7 +174,7 @@ export function SettingsToggleRow({
   const id = useId();
   return (
     <li className="bg-card">
-      <label className={rowClass + " cursor-pointer active:bg-accent"}>
+      <label className={rowClass + " cursor-pointer active:bg-accent md:hover:bg-accent/60"}>
         <RowText {...text} detailId={id} />
         <Switch
           aria-label={text.label}
@@ -172,14 +201,26 @@ export function FieldInput({
   titled?: boolean;
 }) {
   const { label, hint, type = "text", icon, show, wide, ...input } = field,
-    id = useId();
+    id = useId(),
+    [error, setError] = useState("");
   void icon;
   void show;
   const shared = {
     ...input,
     autoFocus,
     defaultValue: value ?? "",
-    "aria-describedby": hint ? id : undefined,
+    "aria-describedby":
+      [hint && id, error && id + "-error"].filter(Boolean).join(" ") ||
+      undefined,
+    "aria-invalid": error ? true : undefined,
+    onInput: () => setError(""),
+    // Replaces the browser's own bubble, and so its focus too.
+    onInvalid: (e: FormEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      e.preventDefault();
+      const input = e.currentTarget;
+      setError(problem(input));
+      if (input.form?.querySelector(":invalid") === input) input.focus();
+    },
   };
   return (
     <div
@@ -194,6 +235,9 @@ export function FieldInput({
             autoFocus={autoFocus}
             defaultValue={shared.defaultValue}
             aria-describedby={shared["aria-describedby"]}
+            aria-invalid={shared["aria-invalid"]}
+            onInput={shared.onInput}
+            onInvalid={shared.onInvalid}
             className={
               inputClass +
               " h-auto min-h-9 max-h-48 resize-none field-sizing-content leading-normal max-md:py-2.5 md:py-1.5"
@@ -207,69 +251,88 @@ export function FieldInput({
           />
         )}
       </Label>
+      {error && <FieldError id={id + "-error"}>{error}</FieldError>}
       {hint && <p id={id}>{hint}</p>}
     </div>
   );
 }
 
-/** Edits one or a few fields without leaving the page. */
-export function EditFieldSheet({
-  title,
-  fields,
-  values,
-  save,
-  action = "Save",
-  close,
-}: {
+type EditProps = {
   title: string;
   fields: Field[];
   values: FieldValues;
   save: (values: FieldValues) => Promise<unknown>;
   action?: string;
   close: () => void;
-}) {
+};
+function EditForm({
+  title,
+  fields,
+  values,
+  save,
+  action = "Save",
+  close,
+  inline = false,
+}: EditProps & { /** Unfolded in a row, instead of in a sheet. */ inline?: boolean }) {
   const saving = useMutation({ mutationFn: save });
   return (
-    <Overlay title={title} close={close}>
-      {(close) => (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            saving.mutate(readFields(fields, new FormData(e.currentTarget)), {
-              onSuccess: () => {
-                toast.success("Saved");
-                close();
-              },
-            });
-          }}
-        >
-          {fields.map((f, i) => (
-            <FieldInput
-              key={f.name}
-              field={f}
-              value={values[f.name]}
-              autoFocus={i === 0}
-              titled={f.label === title}
-            />
-          ))}
-          {saving.error && (
-            <ErrorState
-              error={saving.error}
-              retry={() => saving.variables && saving.mutate(saving.variables)}
-            />
-          )}
-          <footer>
-            <Button disabled={saving.isPending}>
-              {saving.isPending ? "Saving…" : action}
-            </Button>
-          </footer>
-        </form>
+    <form
+      className={inline ? "gap-3 px-4 pt-1 pb-4 sm:pl-16" : ""}
+      onKeyDown={(e) => inline && e.key === "Escape" && close()}
+      onSubmit={(e) => {
+        e.preventDefault();
+        saving.mutate(readFields(fields, new FormData(e.currentTarget)), {
+          onSuccess: () => {
+            toast.success("Saved");
+            close();
+          },
+        });
+      }}
+    >
+      {fields.map((f, i) => (
+        <FieldInput
+          key={f.name}
+          field={f}
+          value={values[f.name]}
+          autoFocus={i === 0}
+          titled={f.label === title}
+        />
+      ))}
+      {saving.error && (
+        <ErrorState
+          error={saving.error}
+          retry={() => saving.variables && saving.mutate(saving.variables)}
+        />
       )}
-    </Overlay>
+      <footer className={inline ? "border-t-0 pt-0" : ""}>
+        <Button
+          type="button"
+          variant="outline"
+          size={inline ? "sm" : undefined}
+          className="max-md:hidden"
+          onClick={close}
+        >
+          Cancel
+        </Button>
+        <Button
+          size={inline ? "sm" : undefined}
+          disabled={saving.isPending}
+        >
+          {saving.isPending ? "Saving…" : action}
+        </Button>
+      </footer>
+    </form>
   );
 }
 
-/** One row per field, each opening its own sheet. */
+/** Edits one or a few fields without leaving the page. */
+export const EditFieldSheet = (props: EditProps) => (
+  <Overlay title={props.title} close={props.close}>
+    {(close) => <EditForm {...props} close={close} />}
+  </Overlay>
+);
+
+/** One row per field, edited in place, or in a sheet on phones. */
 export function SettingsFields({
   fields,
   values,
@@ -280,12 +343,22 @@ export function SettingsFields({
   /** Receives only the field that was edited. */
   save: (values: FieldValues) => Promise<unknown>;
 }) {
-  const [editing, edit] = useState<Field | null>(null);
+  const phone = usePhone(),
+    [editing, edit] = useState<Field | null>(null),
+    row = useRef<HTMLElement>(null);
+  const props = editing && {
+    title: editing.label,
+    fields: [editing],
+    values,
+    save,
+    close: () => edit(null),
+  };
   return (
     <>
       {fields.map((f) => {
         const value = String(values[f.name] ?? ""),
-          shown = value && f.show ? f.show(value) : value;
+          shown = value && f.show ? f.show(value) : value,
+          open = !phone && editing?.name === f.name;
         return (
           <SettingsRow
             key={f.name}
@@ -294,19 +367,28 @@ export function SettingsFields({
             {...(f.type === "notes" && value
               ? { detail: value }
               : { value: shown || "Add" })}
-            onClick={() => edit(f)}
+            editor={
+              phone
+                ? undefined
+                : open && (
+                    <EditForm
+                      {...props!}
+                      inline
+                      close={() => {
+                        edit(null);
+                        row.current?.focus();
+                      }}
+                    />
+                  )
+            }
+            onClick={(e) => {
+              row.current = e.currentTarget;
+              edit(open ? null : f);
+            }}
           />
         );
       })}
-      {editing && (
-        <EditFieldSheet
-          title={editing.label}
-          fields={[editing]}
-          values={values}
-          save={save}
-          close={() => edit(null)}
-        />
-      )}
+      {phone && props && <EditFieldSheet {...props} />}
     </>
   );
 }

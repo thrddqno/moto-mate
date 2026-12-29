@@ -19,8 +19,12 @@ export function GarageCard({
   onMileage: () => void;
   onEdit: () => void;
 }) {
+  const facts = [
+    ["VIN", b.vin],
+    ["Notes", b.notes],
+  ].filter(([, value]) => value);
   return (
-    <Panel className="relative min-w-0 @container">
+    <Panel className="relative min-w-0 transition-colors @container hover:border-input">
       <Link
         to={"/bikes/" + b.id}
         aria-label={"Open " + b.name}
@@ -62,18 +66,16 @@ export function GarageCard({
             </Button>
           </div>
         </div>
-        <dl className="grid gap-3 min-w-0">
-          <div>
-            <dt className="text-sm text-muted-foreground">VIN</dt>
-            <dd className="break-all">{b.vin || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">Notes</dt>
-            <dd className="whitespace-pre-wrap break-words">
-              {b.notes || "—"}
-            </dd>
-          </div>
-        </dl>
+        {facts.length > 0 && (
+          <dl className="grid min-w-0 content-start gap-3">
+            {facts.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd className="break-words whitespace-pre-wrap">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </div>
     </Panel>
   );

@@ -14,11 +14,14 @@ import { backFrom, handleBack } from "./local/back";
 import { Preferences } from "./Preferences";
 import type { UserProfile } from "./types";
 
+let phone = false;
 const saved = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ isApp: false, request: saved }));
-beforeEach(() => {
+beforeEach((test) => {
+  phone = test.task.name.includes("sheet");
   vi.stubGlobal("matchMedia", () => ({
-    matches: false,
+    // The phone layout, where each field opens a sheet.
+    matches: phone,
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
@@ -52,7 +55,7 @@ function edit(value: string) {
 }
 it("saves one setting and leaves the others as they are", async () => {
   edit("14");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("spinbutton")).toBeNull());
   expect(saved).toHaveBeenCalledWith("/users/me/notification-settings", "PUT", {
     reminderThresholdDays: 14,
     reminderThresholdPercent: 10,
