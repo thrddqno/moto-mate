@@ -2,6 +2,7 @@ package com.thrddqno.motomate.controller;
 
 import com.thrddqno.motomate.dto.ApiResponse;
 import com.thrddqno.motomate.dto.request.RegisterDeviceTokenRequest;
+import com.thrddqno.motomate.dto.request.UnregisterDeviceTokenRequest;
 import com.thrddqno.motomate.security.CurrentUser;
 import com.thrddqno.motomate.service.DeviceTokenService;
 import jakarta.validation.Valid;
@@ -29,9 +30,9 @@ public class DeviceTokenController {
 
     @DeleteMapping
     public ApiResponse<Void> unregisterDeviceToken(
-            @RequestParam String token,
+            @Valid @RequestBody UnregisterDeviceTokenRequest request,
             @CurrentUser UUID userId) {
-        deviceTokenService.unregisterDeviceToken(token, userId);
+        deviceTokenService.unregisterDeviceToken(request.getToken(), userId);
         return ApiResponse.success("Device token unregistered successfully", null);
     }
 }

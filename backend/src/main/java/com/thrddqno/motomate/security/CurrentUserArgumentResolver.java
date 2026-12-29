@@ -1,6 +1,7 @@
 package com.thrddqno.motomate.security;
 
 import com.thrddqno.motomate.entity.User;
+import com.thrddqno.motomate.config.SingleOwnerProperties;
 import com.thrddqno.motomate.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.MethodParameter;
@@ -20,6 +21,7 @@ import java.util.UUID;
 public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolver {
 
     private final UserRepository userRepository;
+    private final SingleOwnerProperties singleOwner;
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
@@ -30,15 +32,20 @@ public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolve
     @Transactional
     public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
                                   NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
+        if (singleOwner.isEnabled()) {
+            return userRepository.findById(singleOwner.getUserId())
+                    .orElseThrow(() -> new IllegalStateException("Configured owner is unavailable"))
+                    .getId();
+        }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null) {
             return null;
         }
-        String firebaseUid = (String) authentication.getPrincipal();
-        User user = userRepository.findByFirebaseUid(firebaseUid)
+        FirebasePrincipal principal = (FirebasePrincipal) authentication.getPrincipal();
+        User user = userRepository.findByFirebaseUid(principal.uid())
                 .orElseGet(() -> userRepository.save(
                         User.builder()
-                                .firebaseUid(firebaseUid)
+                                .firebaseUid(principal.uid())
                                 .build()));
         return user.getId();
     }

@@ -14,7 +14,7 @@ This project was generated and iterated with OpenCode, an AI coding agent platfo
 
 The main `docker-compose.yml` runs the whole local system: PostgreSQL, backend, and the built React PWA served by nginx.
 
-From the repo root, export the required backend secrets:
+From the repo root, export the required backend secrets before starting the backend service:
 
 ```bash
 export FIREBASE_SERVICE_ACCOUNT_BASE64="$(base64 -w 0 backend/src/main/resources/firebase-service-account.json)"
@@ -26,7 +26,7 @@ export DEVICE_TOKEN_KEY_VERSION=v1
 Export the frontend Firebase Web SDK config before building the frontend image:
 
 ```bash
-export VITE_API_URL=http://localhost:8081/api/v1
+export VITE_API_URL=/api/v1
 export VITE_FIREBASE_API_KEY=your_firebase_web_api_key
 export VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
 export VITE_FIREBASE_PROJECT_ID=your_project_id
@@ -40,6 +40,10 @@ Start everything:
 ```bash
 docker compose up --build
 ```
+
+Compose still parses these files for commands like `docker compose down` and `docker compose config`, so missing backend secrets no longer block those non-start commands. The backend will still fail fast at startup if the device-token keys are missing or invalid.
+
+For local Docker runs, Firebase Admin credentials may be supplied with `FIREBASE_SERVICE_ACCOUNT_BASE64`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_PATH`, or the classpath `firebase-service-account.json` file.
 
 Local URLs:
 
@@ -119,8 +123,23 @@ For local web development, allow frontend origins explicitly when running the ba
 export CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:4173
 ```
 
+The checked-in Compose defaults use non-secure session cookies for local HTTP testing. For HTTPS deployments, set `SESSION_COOKIE_SECURE=true`; for cross-site frontend/backend deployments, also review `SESSION_COOKIE_SAME_SITE` for the target browser behavior.
+
 For LAN testing from a phone, add the machine IP origin or use local-network origin patterns:
 
 ```bash
 export CORS_ALLOWED_ORIGIN_PATTERNS=http://192.168.*.*:5173,http://192.168.*.*:4173
 ```
+
+
+### Local Docker runtime budgets
+
+The local Compose stack bounds resource usage without reserving RAM:
+
+| Service | CPUs | RAM limit | RAM + swap limit | PID limit |
+| --- | --- | --- | --- | --- |
+| Frontend | 1 | 64 MiB | 128 MiB | 64 |
+| Backend | 2 | 1 GiB | 2 GiB | 256 |
+| PostgreSQL | 1 | 512 MiB | 1 GiB | 128 |
+
+Nginx uses CPU-quota-aware tuning to run one worker. The backend defaults to `-Xms64m -Xmx512m -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError` through `JAVA_TOOL_OPTIONS`; a configured override takes precedence. Existing log rotation is retained. Database resource limits can be applied live using `docker update`. Recreate frontend/backend with `docker compose up -d --no-build --no-deps frontend backend` when applying these runtime environment changes, so unrelated source changes are not rebuilt. No caches, images, or volumes need to be deleted.

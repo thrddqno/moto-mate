@@ -24,9 +24,10 @@
   --input: #534b3e;
   --ring: #ffb81c;
   --overdue: #f69c87;
-  --soon: #d4c58d;
-  --track: #a0c6a5;
+  --soon: #f5e5a0;
+  --track: #80ad88;
   --paused: #b5b0a6;
+  --neutral-bar: #81796b;
   --radius: 0.5rem;
   color-scheme: dark;
 }
@@ -42,7 +43,7 @@
   --secondary: #e8e0d2;
   --secondary-foreground: #26221c;
   --muted: #f0ebe2;
-  --muted-foreground: #665d4e;
+  --muted-foreground: #514939;
   --accent: #e8e0d2;
   --accent-foreground: #26221c;
   --destructive: #9c3425;
@@ -50,8 +51,8 @@
   --input: #9e927e;
   --ring: #8b5700;
   --overdue: #9c3425;
-  --soon: #6c611c;
-  --track: #356640;
+  --soon: #795b00;
+  --track: #23512d;
   --paused: #615c53;
   color-scheme: light;
 }

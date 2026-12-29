@@ -29,12 +29,10 @@ it("offers retry", () => {
   expect(retry).toHaveBeenCalledOnce();
 });
 it("restores session with cookie credentials", async () => {
-  const f = vi
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({ success: true, data: {} }),
-    });
+  const f = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ success: true, data: {} }),
+  });
   vi.stubGlobal("fetch", f);
   await request("/auth/session");
   expect(f.mock.calls[0][1].credentials).toBe("include");
@@ -115,4 +113,62 @@ it("collapses the entirely missing cost column", async () => {
     screen.getByText("No costs recorded yet. Add cost when logging."),
   ).toBeTruthy();
   expect(screen.queryByText("Not recorded")).toBeNull();
+});
+it("uses a ledger header, shows every record and tags duplicates", async () => {
+  const { HistoryTable } = await import("./visuals");
+  const base = {
+    motorcycleId: "b",
+    mileageAtService: 100,
+    cost: 0,
+    notes: null,
+    templateName: "Duplicate task",
+  };
+  const rows = [
+    { ...base, id: "1", dateOfService: "2026-12-13" },
+    { ...base, id: "2", dateOfService: "2026-12-13" },
+    { ...base, id: "3", dateOfService: "2026-11-13" },
+    { ...base, id: "4", dateOfService: "2026-11-13" },
+  ] as import("./types").ServiceLog[];
+  render(<HistoryTable logs={rows} bikes={[]} />);
+  expect(screen.getAllByRole("columnheader", { name: "Cost" })).toHaveLength(1);
+  expect(screen.getAllByText("Duplicate task")).toHaveLength(4);
+  expect(screen.getAllByText("logged twice")).toHaveLength(2);
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+});
+it("ledger adds year dividers and conditional Bike/Cost columns", async () => {
+  const { HistoryTable } = await import("./HistoryLedger");
+  const logs = [
+    {
+      id: "x",
+      motorcycleId: "b",
+      templateName: "Service",
+      dateOfService: "2026-01-02",
+      mileageAtService: 100,
+      cost: 0,
+    },
+    {
+      id: "y",
+      motorcycleId: "b",
+      templateName: "Other",
+      dateOfService: "2025-12-02",
+      mileageAtService: 50,
+      cost: null,
+    },
+  ] as import("./types").ServiceLog[];
+  render(
+    <HistoryTable
+      logs={logs}
+      bikes={
+        [
+          { id: "b", name: "Bike B" },
+          { id: "c", name: "Bike C" },
+        ] as import("./types").Motorcycle[]
+      }
+    />,
+  );
+  expect(screen.getByRole("columnheader", { name: "Bike" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Cost" })).toBeTruthy();
+  expect(screen.getByText("2026")).toBeTruthy();
+  expect(screen.getByText("2025")).toBeTruthy();
+  expect(screen.getAllByText("Service")).toHaveLength(1);
 });

@@ -18,3 +18,9 @@ export const today = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
     new Date(),
   );
+export const shortDate = (value: string) =>
+  new Intl.DateTimeFormat("en-PH", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Manila",
+  }).format(new Date(value + "T00:00:00+08:00"));

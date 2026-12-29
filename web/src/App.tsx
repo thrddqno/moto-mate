@@ -1,5 +1,8 @@
+import { Sidebar } from "./Sidebar";
+import { GarageCard } from "./GarageCard";
+import { Preferences } from "./Preferences";
 import { useState, useEffect, type FormEvent, type ReactNode } from "react";
-import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   useQuery,
   useQueryClient,
@@ -8,13 +11,6 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  LayoutDashboard,
-  Bike,
-  BookOpen,
-  Settings,
-  Sun,
-  Moon,
-  PanelLeft,
   Plus,
   RefreshCw,
   Gauge,
@@ -22,7 +18,7 @@ import {
   Search,
   MoreHorizontal,
 } from "lucide-react";
-import { request, all, ApiError, resetCsrf } from "./api";
+import { request, all } from "./api";
 import {
   Overlay,
   Status,
@@ -36,13 +32,8 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
-import { Separator } from "./components/ui/separator";
-import {
-  Tooltip,
-  TooltipProvider,
-  TooltipTrigger,
-  TooltipContent,
-} from "./components/ui/tooltip";
+
+import { TooltipProvider } from "./components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -62,7 +53,7 @@ import {
   BikeOdometer,
 } from "./visuals";
 import { remainder } from "./display";
-import { PaletteButton } from "./palette";
+
 import { number, date, today } from "./format";
 import type {
   Motorcycle,
@@ -81,12 +72,6 @@ type Editor = {
   schedule?: Schedule;
   item?: DashboardItem;
 };
-const nav = [
-  ["/dashboard", "Dashboard", LayoutDashboard],
-  ["/bikes", "Garage", Bike],
-  ["/history", "History", BookOpen],
-  ["/settings", "Settings", Settings],
-] as const;
 export default function App() {
   const qc = useQueryClient(),
     location = useLocation(),
@@ -98,6 +83,14 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
   }, [theme]);
+  useEffect(() => {
+    if (
+      ["/sign-in", "/sign-up", "/welcome", "/profile-setup"].includes(
+        location.pathname,
+      )
+    )
+      navigate("/dashboard", { replace: true });
+  }, [location.pathname, navigate]);
   const session = useQuery({
       queryKey: ["session"],
       queryFn: () => request<{ email: string }>("/auth/session"),
@@ -189,18 +182,27 @@ export default function App() {
     onError: (e) => toast.error(e.message),
   });
   if (session.isPending) return <Loading />;
-  if (!authed) {
-    if (
-      session.error &&
-      (!(session.error instanceof ApiError) || session.error.status !== 401)
-    )
-      return (
-        <ErrorState error={session.error} retry={() => session.refetch()} />
-      );
+  if (!authed)
     return (
-      <SignIn done={() => qc.invalidateQueries({ queryKey: ["session"] })} />
+      <main className="mx-auto max-w-lg p-6">
+        <h1 className="mb-4 flex items-center gap-2">
+          <Wrench />
+          Moto Mate
+        </h1>
+        <p className="mb-4">
+          Check that the local backend is running and its owner is configured.
+        </p>
+        <ErrorState
+          error={
+            new Error(
+              session.error?.message ||
+                "The local owner is unavailable. Check SINGLE_OWNER_ENABLED and SINGLE_OWNER_USER_ID on the backend.",
+            )
+          }
+          retry={() => session.refetch()}
+        />
+      </main>
     );
-  }
   const bike = bs.find((b) => b.id === bikeId),
     page = parts[1] || "dashboard";
   const header = (title: string, action?: ReactNode) => (
@@ -230,6 +232,13 @@ export default function App() {
         }
       >
         <Gauge className="md:hidden" />
+        <span className="md:hidden text-xs">
+          {!filter && bs.length > 1
+            ? "Choose bike"
+            : activeBike
+              ? number(activeBike.currentMileage) + " km"
+              : "Mileage"}
+        </span>
         <span className="max-md:hidden">Update mileage</span>
       </Button>
       <Button
@@ -279,7 +288,11 @@ export default function App() {
       label: "Active schedules",
       count: dashboard.data?.totalActiveSchedules,
       status: "all",
-      context: number(dashboard.data?.totalBikes) + " bikes in the garage",
+      context:
+        number(dashboard.data?.totalBikes) +
+        (dashboard.data?.totalBikes === 1
+          ? " bike in the garage"
+          : " bikes in the garage"),
     },
     {
       label: "Services this year",
@@ -295,96 +308,20 @@ export default function App() {
     <TooltipProvider>
       <div
         className={
-          "mx-auto min-h-dvh max-w-[1600px] md:grid " +
+          "min-h-dvh w-full md:grid " +
           (collapsed
             ? "md:grid-cols-[76px_minmax(0,1fr)]"
             : "md:grid-cols-[210px_minmax(0,1fr)]")
         }
       >
-        <aside className="sticky top-0 z-20 flex h-dvh flex-col border-r bg-card px-3 py-4 max-md:h-auto max-md:flex-row max-md:items-center max-md:justify-between max-md:border-b">
-          <div className="flex items-center justify-between gap-2">
-            <Link
-              to="/dashboard"
-              className="flex items-center gap-2 font-semibold"
-            >
-              <Wrench className="size-6 text-primary" />
-              {!collapsed && <span>Moto Mate</span>}
-            </Link>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="max-md:hidden"
-                  aria-label="Collapse sidebar"
-                  onClick={() => collapse(!collapsed)}
-                >
-                  <PanelLeft className="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Collapse sidebar</TooltipContent>
-            </Tooltip>
-          </div>
-          <nav className="mt-5 grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:mt-0 max-md:flex max-md:justify-around max-md:border-t max-md:bg-card max-md:pb-[env(safe-area-inset-bottom)]">
-            {nav.map(([path, label, Icon]) => (
-              <NavLink
-                key={path}
-                to={path}
-                className={({ isActive }) =>
-                  "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 max-md:flex-col max-md:gap-0 max-md:text-xs " +
-                  (isActive
-                    ? "bg-secondary text-primary"
-                    : "text-muted-foreground hover:bg-muted")
-                }
-              >
-                <Icon className="size-[18px]" />
-                <span className={collapsed ? "md:hidden" : ""}>{label}</span>
-              </NavLink>
-            ))}
-          </nav>
-          <div className="mt-auto space-y-3 max-md:mt-0">
-            <div className="max-md:hidden">
-              {activeBike && !collapsed && (
-                <>
-                  <Separator className="mb-3" />
-                  <Link to={"/bikes/" + activeBike.id}>
-                    <span className="text-sm">{activeBike.name}</span>
-                    <p className="font-display text-2xl text-foreground">
-                      {number(activeBike.currentMileage)}{" "}
-                      <span className="font-sans text-xs text-muted-foreground">
-                        km
-                      </span>
-                    </p>
-                  </Link>
-                </>
-              )}
-            </div>
-            <div className="flex gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={
-                      theme === "dark"
-                        ? "Switch to light theme"
-                        : "Switch to dark theme"
-                    }
-                    onClick={() =>
-                      setTheme(theme === "dark" ? "light" : "dark")
-                    }
-                  >
-                    {theme === "dark" ? <Sun /> : <Moon />}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Change theme</TooltipContent>
-              </Tooltip>
-              <span className={collapsed ? "hidden" : "max-md:hidden"}>
-                <PaletteButton bikes={bs} open={open} />
-              </span>
-            </div>
-          </div>
-        </aside>
+        <Sidebar
+          collapsed={collapsed}
+          onCollapse={() => collapse(!collapsed)}
+          theme={theme}
+          onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+          bikes={bs}
+          open={open}
+        />
         <main className="min-w-0 px-6 pb-20 pt-2 max-md:px-3 md:pb-6 lg:px-7">
           {page === "dashboard" ? (
             <>
@@ -452,6 +389,11 @@ export default function App() {
                       </Tabs>
                       <div className="w-36">{selectBike}</div>
                     </div>
+                    <p className="mb-2 text-xs">
+                      Limiting is derived from returned interval fractions, not
+                      a backend field. Ticks: dashboard reference of 1,000 km /
+                      7 days.
+                    </p>{" "}
                     {dashboard.isPending ? (
                       <Loading />
                     ) : dashboard.error ? (
@@ -489,10 +431,6 @@ export default function App() {
                           : "No active schedules."}
                       </Empty>
                     )}
-                    <p className="mt-2 text-xs">
-                      ◆ Limiting by interval used. Ticks: dashboard reference of
-                      1,000 km / 7 days.
-                    </p>
                   </Panel>
                   {journal.error ? (
                     <ErrorState
@@ -561,101 +499,15 @@ export default function App() {
                     }
                   >
                     {bs.map((b) => (
-                      <Panel key={b.id} className="relative">
-                        <Link
-                          to={"/bikes/" + b.id}
-                          aria-label={"Open " + b.name}
-                          className="absolute inset-0 rounded-lg focus-visible:outline-ring"
-                        />
-                        <div className="pointer-events-none relative grid gap-5 lg:grid-cols-[minmax(180px,0.7fr)_1fr]">
-                          <div>
-                            <BikeOdometer bike={b} />
-                            <p className="mt-2">
-                              {[b.year, b.make, b.model]
-                                .filter(Boolean)
-                                .join(" ")}
-                            </p>
-                            <div className="my-3 flex flex-wrap gap-3">
-                              {["OVERDUE", "DUE_SOON", "UPCOMING"].map((s) => (
-                                <span key={s}>
-                                  <Status value={s} />{" "}
-                                  <b>
-                                    {
-                                      items.filter(
-                                        (i) =>
-                                          i.motorcycleId === b.id &&
-                                          i.status === s,
-                                      ).length
-                                    }
-                                  </b>
-                                </span>
-                              ))}
-                            </div>
-                            <p className="text-sm">
-                              Last service:{" "}
-                              {date(
-                                logs.find((l) => l.motorcycleId === b.id)
-                                  ?.dateOfService,
-                              )}
-                            </p>
-                            <div className="pointer-events-auto mt-3 flex flex-wrap gap-2">
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  open({ kind: "log", bike: b.id })
-                                }
-                              >
-                                Log service
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  open({ kind: "mileage", bike: b.id })
-                                }
-                              >
-                                Update mileage
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  open({ kind: "bike", bike: b.id })
-                                }
-                              >
-                                Edit
-                              </Button>
-                            </div>
-                          </div>
-                          <div className="pointer-events-auto">
-                            <h2 className="mb-2">Next maintenance</h2>
-                            <Runway
-                              items={items
-                                .filter((i) => i.motorcycleId === b.id)
-                                .slice(0, 3)}
-                              onLog={(i) =>
-                                open({ kind: "log", bike: b.id, item: i })
-                              }
-                            />
-                            {!items.some((i) => i.motorcycleId === b.id) && (
-                              <Empty
-                                action={
-                                  <Button
-                                    variant="outline"
-                                    onClick={() =>
-                                      open({ kind: "schedule", bike: b.id })
-                                    }
-                                  >
-                                    Add schedule
-                                  </Button>
-                                }
-                              >
-                                No active schedules.
-                              </Empty>
-                            )}
-                          </div>
-                        </div>
-                      </Panel>
+                      <GarageCard
+                        key={b.id}
+                        bike={b}
+                        items={items}
+                        logs={logs}
+                        onLog={() => open({ kind: "log", bike: b.id })}
+                        onMileage={() => open({ kind: "mileage", bike: b.id })}
+                        onEdit={() => open({ kind: "bike", bike: b.id })}
+                      />
                     ))}
                     <button
                       onClick={() => open({ kind: "bike" })}
@@ -666,13 +518,6 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
-                  <Recent logs={logs} bikes={bs} />
-                  <Panel title="Odometer over time">
-                    <OdometerChart logs={logs} bikes={bs} />
-                    <MonthChart logs={logs} />
-                  </Panel>
-                </div>
               </>
             ) : (
               <>
@@ -733,7 +578,7 @@ export default function App() {
                           </Panel>
                         ))}
                       </div>
-                      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+                      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
                         <Panel
                           title="Schedules"
                           action={
@@ -751,7 +596,10 @@ export default function App() {
                           {detail.data.schedules.map((s) => {
                             const i = items.find((i) => i.scheduleId === s.id);
                             return (
-                              <div key={s.id} className="border-b pb-2">
+                              <div
+                                key={s.id}
+                                className="grid grid-cols-[minmax(0,1fr)_40px] items-center border-b"
+                              >
                                 {i && s.isActive ? (
                                   <RunwayRow
                                     item={i}
@@ -775,38 +623,18 @@ export default function App() {
                                     )}
                                   </div>
                                 )}
-                                <div className="flex justify-end gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={pause.isPending}
-                                    onClick={() => pause.mutate(s)}
-                                  >
-                                    {s.isActive ? "Pause" : "Resume"}
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() =>
-                                      open({
-                                        kind: "schedule",
-                                        bike: bikeId,
-                                        schedule: s,
-                                      })
-                                    }
-                                  >
-                                    Edit
-                                  </Button>
-                                  <DeleteRecord
-                                    path={
-                                      "/motorcycles/" +
-                                      bikeId +
-                                      "/schedules/" +
-                                      s.id
-                                    }
-                                    close={() => {}}
-                                  />
-                                </div>
+                                <ScheduleMenu
+                                  schedule={s}
+                                  pending={pause.isPending}
+                                  onPause={() => pause.mutate(s)}
+                                  onEdit={() =>
+                                    open({
+                                      kind: "schedule",
+                                      bike: bikeId,
+                                      schedule: s,
+                                    })
+                                  }
+                                />
                               </div>
                             );
                           })}
@@ -884,7 +712,7 @@ export default function App() {
                   </div>
                   <div className="w-48">
                     <Label htmlFor="task-search">Task search</Label>
-                    <div className="relative">
+                    <div className="relative min-w-0 @container">
                       <Search className="absolute left-2 top-3 size-4 text-muted-foreground" />
                       <Input
                         id="task-search"
@@ -964,53 +792,6 @@ export default function App() {
               ) : (
                 profile.data && <Preferences profile={profile.data} />
               )}
-              <Panel title="Session">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm">
-                    Signed in with a secure session cookie.
-                  </p>
-                  <Button
-                    variant="outline"
-                    onClick={async () => {
-                      try {
-                        await request("/auth/logout", "POST");
-                        resetCsrf();
-                        qc.clear();
-                        navigate("/sign-in");
-                      } catch (e) {
-                        toast.error((e as Error).message);
-                      }
-                    }}
-                  >
-                    Sign out
-                  </Button>
-                </div>
-              </Panel>
-              <Panel title="Status rules in this backend">
-                <div className="grid gap-4 lg:grid-cols-3">
-                  <div>
-                    <h3>Dashboard</h3>
-                    <p className="mt-1">
-                      Mileage tasks enter due soon at 1,000 km remaining. The
-                      date window is server-configured, defaulting to 7 days.
-                    </p>
-                  </div>
-                  <div>
-                    <h3>Bike detail</h3>
-                    <p className="mt-1">
-                      Counts use 10% of the mileage interval and 7 days.
-                      Individual task labels here come from Dashboard.
-                    </p>
-                  </div>
-                  <div>
-                    <h3>Reminders</h3>
-                    <p className="mt-1">
-                      Use your saved percentage and day thresholds. Changing
-                      them does not align the other two views.
-                    </p>
-                  </div>
-                </div>
-              </Panel>
             </>
           ) : (
             <>
@@ -1021,7 +802,8 @@ export default function App() {
             </>
           )}
         </main>
-        {(editor || routeEditor) && (
+        {(editor ||
+          (routeEditor && (parts[5] !== "edit" || routeEditor.schedule))) && (
           <Overlay
             side={
               (editor || routeEditor)!.kind === "bike" ||
@@ -1307,24 +1089,27 @@ function EditorForm({
                 </FormSelect>
               </Label>
             )}
-            {field("dateOfService", "Service date", "date", today(), true)}
-            {field(
-              "mileageAtService",
-              "Odometer at service (km)",
-              "number",
-              undefined,
-              true,
-              0,
-            )}
-            {field(
-              "cost",
-              "Cost (PHP, optional)",
-              "number",
-              undefined,
-              false,
-              0,
-            )}
-            {field("notes", "Notes (optional)")}
+            <div className="grid gap-4 md:grid-cols-2">
+              {" "}
+              {field("dateOfService", "Service date", "date", today(), true)}
+              {field(
+                "mileageAtService",
+                "Odometer at service (km)",
+                "number",
+                undefined,
+                true,
+                0,
+              )}
+              {field(
+                "cost",
+                "Cost (PHP, optional)",
+                "number",
+                undefined,
+                false,
+                0,
+              )}
+              {field("notes", "Notes (optional)")}
+            </div>{" "}
             <p>
               Logging resets this task’s next due target. It does not change the
               bike’s odometer.
@@ -1425,85 +1210,18 @@ function EditorForm({
             Cancel
           </Button>
           <Button disabled={mutation.isPending}>
-            {mutation.isPending ? "Saving…" : "Save record"}
+            {mutation.isPending
+              ? "Saving…"
+              : {
+                  bike: "Save bike",
+                  schedule: "Save schedule",
+                  log: "Log service",
+                  mileage: "Update mileage",
+                }[editor.kind]}
           </Button>
         </footer>
-        {(b || s) && (
-          <DeleteRecord
-            path={
-              s
-                ? "/motorcycles/" + bikeId + "/schedules/" + s.id
-                : "/motorcycles/" + b!.id
-            }
-            close={close}
-          />
-        )}
       </form>
     </>
-  );
-}
-function SignIn({ done }: { done: () => void }) {
-  const [error, setError] = useState(""),
-    [saving, setSaving] = useState(false);
-  async function login(email?: string, password?: string) {
-    setSaving(true);
-    setError("");
-    try {
-      const { auth } = await import("./firebase");
-      const {
-        signInWithEmailAndPassword,
-        signInWithPopup,
-        GoogleAuthProvider,
-        signOut,
-      } = await import("firebase/auth");
-      const credential = email
-        ? await signInWithEmailAndPassword(auth, email, password!)
-        : await signInWithPopup(auth, new GoogleAuthProvider());
-      await request("/auth/session", "POST", {
-        idToken: await credential.user.getIdToken(),
-      });
-      await signOut(auth);
-      done();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-  return (
-    <main className="mx-auto my-16 max-w-md space-y-5 rounded-lg border bg-card p-6">
-      <Wrench size={32} />
-      <span className="text-sm text-muted-foreground">
-        Moto Mate / Owner access
-      </span>
-      <h1>Sign in</h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          void login(String(f.get("email")), String(f.get("password")));
-        }}
-      >
-        <Label>
-          Email
-          <Input name="email" type="email" autoComplete="username" required />
-        </Label>
-        <Label>
-          Password
-          <Input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </Label>
-        {error && <p role="alert">{error}</p>}
-        <Button disabled={saving}>Sign in</Button>
-      </form>
-      <Button disabled={saving} onClick={() => login()}>
-        Continue with Google
-      </Button>
-    </main>
   );
 }
 function DeleteRecord({
@@ -1538,7 +1256,7 @@ function DeleteRecord({
             setConfirm(true);
           }}
         >
-          Remove bike
+          Remove {path.includes("schedules") ? "schedule" : "bike"}
         </DropdownMenuItem>
       ) : (
         <Button
@@ -1565,89 +1283,41 @@ function DeleteRecord({
     </>
   );
 }
-function Preferences({ profile }: { profile: UserProfile }) {
-  const qc = useQueryClient(),
-    m = useMutation({
-      mutationFn: (body: unknown) =>
-        request("/users/me/notification-settings", "PUT", body),
-      onSuccess: () => {
-        qc.invalidateQueries({ queryKey: ["profile"] });
-        toast.success("Preferences saved");
-      },
-    });
+
+function ScheduleMenu({
+  schedule: s,
+  pending,
+  onPause,
+  onEdit,
+}: {
+  schedule: Schedule;
+  pending: boolean;
+  onPause: () => void;
+  onEdit: () => void;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
-      <Panel title="Owner">
-        <div className="grid gap-4">
-          {[
-            ["Owner name", profile.displayName || "Not recorded"],
-            ["Email", profile.email],
-            ["Units", "Kilometres (km)"],
-            [
-              "Digest time (read-only)",
-              profile.reminderDigestTime || "Not recorded",
-            ],
-          ].map(([label, value]) => (
-            <Label key={label} className="grid gap-2">
-              {label}
-              <Input readOnly value={value} />
-            </Label>
-          ))}
-        </div>
-      </Panel>
-      <Panel title="Reminder thresholds">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            m.mutate({
-              reminderThresholdDays: Number(f.get("days")),
-              reminderThresholdPercent: Number(f.get("percent")),
-            });
-          }}
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={"Actions for " + s.templateName}
         >
-          <Label className="grid gap-2">
-            Days before due
-            <Input
-              name="days"
-              type="number"
-              min="1"
-              max="30"
-              defaultValue={profile.reminderThresholdDays}
-              required
-            />
-          </Label>
-          <p>Include date-based tasks within this many days of their target.</p>
-          <Label className="grid gap-2">
-            Mileage interval remaining (%)
-            <Input
-              name="percent"
-              type="number"
-              min="1"
-              max="50"
-              defaultValue={profile.reminderThresholdPercent}
-              required
-            />
-          </Label>
-          <p>
-            Include mileage tasks when this percentage of their interval
-            remains.
-          </p>
-          <p>
-            These control reminders. Dashboard and bike detail use different
-            backend thresholds.
-          </p>
-          {m.error && (
-            <ErrorState
-              error={m.error}
-              retry={() => m.variables && m.mutate(m.variables)}
-            />
-          )}
-          <footer>
-            <Button disabled={m.isPending}>Save preferences</Button>
-          </footer>
-        </form>
-      </Panel>
-    </div>
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={pending} onSelect={onPause}>
+          {s.isActive ? "Pause" : "Resume"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onEdit}>Edit schedule</DropdownMenuItem>
+        <DeleteRecord
+          menu
+          path={"/motorcycles/" + s.motorcycleId + "/schedules/" + s.id}
+          close={() => setOpen(false)}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

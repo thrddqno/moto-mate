@@ -1,16 +1,16 @@
 import { used, remainder, statusColor, groupVisits } from "./display";
+
 import type { ReactNode } from "react";
 import NumberFlow from "@number-flow/react";
 import { Link } from "react-router-dom";
-import { Badge } from "./components/ui/badge";
 import {
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-} from "./components/ui/table";
+  Tooltip,
+  TooltipProvider,
+  TooltipTrigger,
+  TooltipContent,
+} from "./components/ui/tooltip";
+import { Badge } from "./components/ui/badge";
+
 import { Status, Empty } from "./ui";
 import { date, money, number, today } from "./format";
 import type { DashboardItem, ServiceLog, Motorcycle } from "./types";
@@ -26,7 +26,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={"rounded-lg border bg-card p-4 " + className}>
+    <section className={"min-w-0 rounded-lg border bg-card p-4 " + className}>
       {title && (
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2>{title}</h2>
@@ -141,7 +141,14 @@ export function RunwayRow({
                   className="absolute inset-y-0 left-0 rounded"
                   style={{
                     width: fractions[index] * 100 + "%",
-                    background: statusColor(i.status),
+                    background:
+                      dims.length === 1 || scores[index] === max
+                        ? statusColor(i.status)
+                        : "var(--neutral-bar)",
+                    borderRight:
+                      i.status === "OVERDUE" && scores[index] === max
+                        ? "4px solid var(--foreground)"
+                        : undefined,
                   }}
                 />
                 {d.interval && (
@@ -167,7 +174,14 @@ export function RunwayRow({
       </div>
       <div className="text-right">
         {dims.map((d, index) => (
-          <p key={d.unit} className="font-display text-xl text-foreground">
+          <p
+            key={d.unit}
+            className={
+              dims.length === 1 || scores[index] === max
+                ? "font-display text-xl text-foreground"
+                : "font-display text-sm text-muted-foreground"
+            }
+          >
             {remainder(d.remaining!, d.unit)}
             {dims.length === 2 && scores[index] === max && (
               <span
@@ -175,7 +189,7 @@ export function RunwayRow({
                 title="Limiting by interval used"
                 aria-label="Limiting by interval used"
               >
-                ◆
+                limiting
               </span>
             )}
           </p>
@@ -189,7 +203,7 @@ export function StatusSplit({ items }: { items: DashboardItem[] }) {
     <>
       <div
         className="mb-3 flex h-3 gap-1 overflow-hidden rounded"
-        role="img"
+        role="group"
         aria-label="Schedule status distribution"
       >
         {["OVERDUE", "DUE_SOON", "UPCOMING"].map((s) => (
@@ -198,6 +212,8 @@ export function StatusSplit({ items }: { items: DashboardItem[] }) {
             style={{
               flex: items.filter((i) => i.status === s).length,
               background: statusColor(s),
+              borderRight:
+                s === "OVERDUE" ? "4px solid var(--foreground)" : undefined,
             }}
           />
         ))}
@@ -258,57 +274,85 @@ export function OdometerChart({
               <span>{b.name}</span>
               <span className="text-muted-foreground">km at service</span>
             </div>
-            <svg
-              viewBox="0 0 340 115"
-              className="block w-full"
-              role="img"
-              aria-label={
-                b.name +
-                ": " +
-                number(min) +
-                " to " +
-                number(max) +
-                " km at service from " +
-                date(rows[0].dateOfService) +
-                " to " +
-                date(rows.at(-1)!.dateOfService)
-              }
-            >
-              <path d="M42 15V90H320" fill="none" stroke="var(--border)" />
-              <text x="0" y="24" fill="var(--muted-foreground)" fontSize="11">
-                {number(max)}
-              </text>
-              <text x="0" y="88" fill="var(--muted-foreground)" fontSize="11">
-                {number(min)}
-              </text>
-              <polyline
-                points={points}
-                fill="none"
-                stroke="var(--primary)"
-                strokeWidth="2"
-              />
-              {points.split(" ").map((p, index) => (
-                <circle
-                  key={index}
-                  cx={p.split(",")[0]}
-                  cy={p.split(",")[1]}
-                  r="2.5"
-                  fill="var(--primary)"
-                />
-              ))}
-              <text x="42" y="110" fontSize="11" fill="var(--muted-foreground)">
-                {date(rows[0].dateOfService)}
-              </text>
-              <text
-                x="320"
-                y="110"
-                textAnchor="end"
-                fontSize="11"
-                fill="var(--muted-foreground)"
+            <div className="min-w-0 w-full">
+              <svg
+                viewBox="0 0 340 115"
+                className="block h-auto w-full min-w-0 max-w-full"
+                role="group"
+                aria-label={
+                  b.name +
+                  ": " +
+                  number(min) +
+                  " to " +
+                  number(max) +
+                  " km at service from " +
+                  date(rows[0].dateOfService) +
+                  " to " +
+                  date(rows.at(-1)!.dateOfService)
+                }
               >
-                {date(rows.at(-1)!.dateOfService)}
-              </text>
-            </svg>
+                <path d="M42 15V90H320" fill="none" stroke="var(--border)" />
+                <text x="0" y="24" fill="var(--muted-foreground)" fontSize="13">
+                  {number(max)}
+                </text>
+                <text x="0" y="88" fill="var(--muted-foreground)" fontSize="13">
+                  {number(min)}
+                </text>
+                <polyline
+                  points={points}
+                  fill="none"
+                  stroke="var(--primary)"
+                  strokeWidth="2"
+                />
+                {points.split(" ").map((p, index) => (
+                  <foreignObject
+                    key={index}
+                    x={Number(p.split(",")[0]) - 6}
+                    y={Number(p.split(",")[1]) - 6}
+                    width="12"
+                    height="12"
+                  >
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            aria-label={
+                              date(rows[index].dateOfService) +
+                              ": " +
+                              number(rows[index].mileageAtService) +
+                              " km"
+                            }
+                            className="block size-3 rounded-full bg-primary"
+                          />
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {date(rows[index].dateOfService)} ·{" "}
+                          {number(rows[index].mileageAtService)} km
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </foreignObject>
+                ))}
+                <text
+                  x="42"
+                  y="110"
+                  fontSize="13"
+                  fill="var(--muted-foreground)"
+                >
+                  {date(rows[0].dateOfService)}
+                </text>
+                <text
+                  x="320"
+                  y="110"
+                  textAnchor="end"
+                  fontSize="13"
+                  fill="var(--muted-foreground)"
+                >
+                  {date(rows.at(-1)!.dateOfService)}
+                </text>
+              </svg>
+            </div>
+
             <p className="text-xs">
               Service readings only; not a complete riding timeline.
             </p>
@@ -349,50 +393,82 @@ export function MonthChart({
     );
   return (
     <>
-      <svg
-        viewBox="0 0 340 110"
-        role="img"
-        aria-label={
-          (spend ? "Monthly spending PHP" : "Services per month") +
-          ", " +
-          months[0] +
-          " to " +
-          now +
-          ". " +
-          values
-            .map((v, i) => months[i] + ": " + (spend ? money(v) : number(v)))
-            .join("; ")
-        }
-        className="block w-full"
-      >
-        <text x="0" y="12" fontSize="11" fill="var(--muted-foreground)">
-          {spend ? "PHP" : "Services"} · max {number(max)}
-        </text>
-        {values.map((v, i) => (
-          <rect
-            key={i}
-            x={i * 27 + 14}
-            y={80 - (v / max) * 58}
-            width="17"
-            height={(v / max) * 58}
-            rx="2"
-            fill="var(--primary)"
-          />
-        ))}
-        <path d="M10 81H335" stroke="var(--border)" />
-        <text x="10" y="103" fontSize="11" fill="var(--muted-foreground)">
-          {months[0]}
-        </text>
-        <text
-          x="335"
-          y="103"
-          textAnchor="end"
-          fontSize="11"
-          fill="var(--muted-foreground)"
+      <div className="min-w-0 w-full">
+        <svg
+          viewBox="0 0 340 110"
+          role="group"
+          aria-label={
+            (spend ? "Monthly spending PHP" : "Services per month") +
+            ", " +
+            months[0] +
+            " to " +
+            now +
+            ". " +
+            values
+              .map((v, i) => months[i] + ": " + (spend ? money(v) : number(v)))
+              .join("; ")
+          }
+          className="block h-auto w-full min-w-0 max-w-full"
         >
-          {now}
-        </text>
-      </svg>
+          <text x="0" y="12" fontSize="13" fill="var(--muted-foreground)">
+            {spend ? "PHP" : "Services"} · max {number(max)}
+          </text>
+          {values.map((v, i) => (
+            <g key={i}>
+              <rect
+                x={i * 27 + 14}
+                y={80 - (v / max) * 58}
+                width="17"
+                height={(v / max) * 58}
+                rx="2"
+                fill="var(--primary)"
+              />
+              <foreignObject x={i * 27 + 14} y="20" width="17" height="60">
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        className="block h-full w-full"
+                        aria-label={
+                          months[i] +
+                          ": " +
+                          (spend ? money(v) : v + " services")
+                        }
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {months[i]}: {spend ? money(v) : v + " services"}
+                      {months[i] === now ? " · to date" : ""}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </foreignObject>
+            </g>
+          ))}
+          <path d="M10 81H335" stroke="var(--border)" />
+          <text x="10" y="103" fontSize="13" fill="var(--muted-foreground)">
+            {new Date(months[0] + "-01T12:00:00Z").toLocaleString("en-PH", {
+              month: "short",
+              timeZone: "Asia/Manila",
+            }) +
+              " " +
+              months[0].slice(0, 4)}
+          </text>
+          <text
+            x="335"
+            y="103"
+            textAnchor="end"
+            fontSize="13"
+            fill="var(--muted-foreground)"
+          >
+            {new Date(now + "-01T12:00:00Z").toLocaleString("en-PH", {
+              month: "short",
+              timeZone: "Asia/Manila",
+            }) + " to date"}
+          </text>
+        </svg>
+      </div>
+
       <p className="text-xs">
         {spend
           ? money(values.reduce((a, b) => a + b, 0)) +
@@ -405,70 +481,16 @@ export function MonthChart({
     </>
   );
 }
-export function HistoryTable({
-  logs,
-  bikes,
-}: {
-  logs: ServiceLog[];
-  bikes: Motorcycle[];
-}) {
-  const cost = logs.some((l) => l.cost != null),
-    notes = logs.some((l) => l.notes);
-  return (
-    <div>
-      {!cost && (
-        <p className="mb-3 text-sm">
-          No costs recorded yet. Add cost when logging.
-        </p>
-      )}
-      {!logs.length ? (
-        <Empty action={<Link to="/dashboard">Log a service</Link>}>
-          No service records match these filters.
-        </Empty>
-      ) : (
-        groupVisits(logs).map((rows) => (
-          <details key={rows[0].id} open className="mb-2 rounded-md border">
-            <summary className="min-h-11 cursor-pointer bg-muted/50 px-3 py-2.5">
-              {date(rows[0].dateOfService)} · {number(rows[0].mileageAtService)}{" "}
-              km{" "}
-              <span className="text-muted-foreground">
-                · {rows.length} {rows.length === 1 ? "task" : "tasks"} ·{" "}
-                {bikes.find((b) => b.id === rows[0].motorcycleId)?.name ||
-                  "Removed bike"}
-              </span>
-            </summary>
-            <Table>
-              <TableHeader className="sticky top-0 bg-card">
-                <TableRow>
-                  <TableHead>Task</TableHead>
-                  {cost && <TableHead className="text-right">Cost</TableHead>}
-                  {notes && <TableHead>Notes</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((l) => (
-                  <TableRow key={l.id}>
-                    <TableCell>{l.templateName || "Removed task"}</TableCell>
-                    {cost && (
-                      <TableCell className="text-right">
-                        {l.cost == null ? "—" : money(l.cost)}
-                      </TableCell>
-                    )}
-                    {notes && (
-                      <TableCell className="max-w-80 whitespace-normal">
-                        {l.notes || "—"}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </details>
-        ))
-      )}
-    </div>
-  );
+function subtotal(rows: ServiceLog[]) {
+  const recorded = rows.filter((l) => l.cost != null);
+  return recorded.length
+    ? money(recorded.reduce((a, l) => a + Number(l.cost), 0)) +
+        (recorded.length < rows.length
+          ? " · " + (rows.length - recorded.length) + " without cost"
+          : "")
+    : "—";
 }
+export { HistoryTable } from "./HistoryLedger";
 export function Recent({
   logs,
   bikes,
@@ -478,36 +500,47 @@ export function Recent({
 }) {
   return (
     <Panel
-      title="Recent service"
+      title="Recent visits"
       action={
         <Link className="text-sm text-primary" to="/history">
           View all →
         </Link>
       }
     >
-      {logs.slice(0, 5).map((l) => (
-        <div
-          key={l.id}
-          className="flex items-center justify-between gap-3 border-t py-2"
-        >
-          <div>
-            <h3>{l.templateName}</h3>
-            <p className="text-sm">
-              {bikes.find((b) => b.id === l.motorcycleId)?.name ||
-                "Removed bike"}{" "}
-              · {date(l.dateOfService)}
-            </p>
-          </div>
-          <span className="text-right">
-            {number(l.mileageAtService)} km
-            {l.cost != null && (
-              <small className="block text-muted-foreground">
-                {money(l.cost)}
-              </small>
-            )}
-          </span>
-        </div>
-      ))}
+      {groupVisits(logs)
+        .slice(0, 3)
+        .map((v) => {
+          const l = v[0],
+            age = Math.floor(
+              (Date.parse(today() + "T00:00:00Z") -
+                Date.parse(l.dateOfService + "T00:00:00Z")) /
+                86400000,
+            );
+          return (
+            <div key={l.id} className="border-t py-3">
+              <h3>
+                {date(l.dateOfService)} · {v.length}{" "}
+                {v.length === 1 ? "task" : "tasks"} ·{" "}
+                {number(l.mileageAtService)} km
+              </h3>
+              <p className="text-sm">
+                {bikes.find((b) => b.id === l.motorcycleId)?.name ||
+                  "Removed bike"}{" "}
+                ·{" "}
+                {age === 0
+                  ? "Today"
+                  : age === 1
+                    ? "1 day ago"
+                    : age > 0
+                      ? age + " days ago"
+                      : "Future date"}
+              </p>
+              {v.some((l) => l.cost != null) && (
+                <p className="text-sm">{subtotal(v)}</p>
+              )}
+            </div>
+          );
+        })}
       {!logs.length && <p>No service records yet.</p>}
     </Panel>
   );

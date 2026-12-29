@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Command } from "cmdk";
-import { Command as CommandIcon } from "lucide-react";
+import { Search as CommandIcon } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,8 +13,10 @@ import type { Motorcycle, Schedule, DashboardItem } from "./types";
 export function PaletteButton({
   bikes,
   open,
+  collapsed = false,
 }: {
   bikes: Motorcycle[];
+  collapsed?: boolean;
   open: (e: {
     kind: "bike" | "schedule" | "log" | "mileage";
     bike?: string;
@@ -46,11 +48,22 @@ export function PaletteButton({
     <>
       <Button
         variant="ghost"
-        size="icon"
+        size={collapsed ? "icon" : "default"}
+        className={
+          collapsed
+            ? ""
+            : "w-full justify-start gap-3 px-3 text-muted-foreground"
+        }
         aria-label="Open command palette (Ctrl or Command K)"
         onClick={() => show(true)}
       >
         <CommandIcon className="size-4" />
+        {!collapsed && (
+          <>
+            <span>Quick actions</span>
+            <kbd className="ml-auto text-[11px]">Ctrl K</kbd>
+          </>
+        )}
       </Button>
       <Dialog open={shown} onOpenChange={show}>
         <DialogContent className="gap-2 bg-card p-3 shadow-none">

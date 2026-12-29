@@ -1,5 +1,5 @@
 # Moto Mate web
-Run npm install, then npm run dev. Copy .env.example to .env and supply Firebase public application configuration and API URL. Backend must allow the frontend origin with credentialed CORS. Cookie security settings must match the deployment protocol.
+Run npm install, then npm run dev. Copy .env.example to .env and set the local API URL if running outside Docker. This frontend opens directly for the configured single owner. No browser Firebase configuration or login is required. See ../LOCAL_MODE.md for the Docker owner configuration and loopback-only access.
 
 Checks: npm test -- --run; npm run lint; npm run build.
 Browser tests: start Vite on 127.0.0.1:5174, then npx playwright test tests/routes.spec.ts. Tests intercept API requests and use synthetic identities only.

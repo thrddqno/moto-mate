@@ -1,7 +1,9 @@
+> Current local deployment: see ../LOCAL_MODE.md. Interactive Firebase login/logout were removed after Pass 2. The /auth/session request now bootstraps the configured owner without a cookie; CSRF remains enabled. Server-side Firebase still supports reminders.
+
 # Moto Mate frontend design guide
 
 ## Layout and density
-Desktop is the reference: a 210px sidebar (76px collapsed), a content canvas capped at 1600px, 24–28px page padding, 16px card padding and 16px section gaps. Every page uses a single 64px header row with a 28px noun title, date and actions. Mobile uses bottom navigation with reserved space; the mileage action becomes a labelled icon and Log becomes a compact button.
+Desktop is the reference: a 210px sidebar (76px collapsed), a full-width content canvas without an outer maximum width, 24–28px page padding, 16px card padding and 16px section gaps. Every page uses a single 64px header row with a 28px noun title, date and actions. Mobile uses bottom navigation with reserved space; the mileage action becomes a labelled icon and Log becomes a compact button.
 
 Dashboard puts the grouped maintenance runway and recent service records beside a 310px rail. Garage uses a full-width panel for one bike and a two-column grid for multiple bikes; history and service-based charts occupy the lower canvas. Bike detail has schedules left and recent service/chart right. Settings separates Owner, Reminders and Session, with a backend-rule reference explaining the known inconsistency.
 
@@ -51,7 +53,7 @@ The API does not return a due-soon boundary. Tick marks are explicitly labelled 
 
 Remainders read “717 days overdue” or “2,839 km left”, never negative remaining values. Odometer lines plot service-log dates and readings only, with a visible disclaimer; they are not a complete odometer-reading history. Monthly service counts and spending cover the last 12 Manila calendar months. SVGs provide visible units/ranges and accessible text summaries. Spending excludes missing costs and reports how many records lacked cost.
 
-History groups by bike ID, service date and odometer into expandable visits. It preserves every record, including duplicate task names. Entirely empty Cost/Notes columns collapse; mixed missing cells use a dash. Single-value contexts may use “Not recorded”. Date ranges filter loaded cursor pages, as labelled, since the API has no date-range query parameters.
+History groups by bike ID, service date and odometer into always-expanded ledger visits. It preserves every record, including duplicate task names. Cost appears when any supplied record has a recorded cost, including zero. Notes remains flexible and visible; missing cells use a dash. Bike appears only when more than one bike is listed. Single-value contexts may use “Not recorded”. Date ranges filter loaded cursor pages, as labelled, since the API has no date-range query parameters.
 
 ## Backend gaps and unchanged inconsistencies
 Dashboard classifies mileage due-soon at a fixed 1,000 km; bike detail uses 10% and 7 days; reminders use owner settings. Bike-detail task labels are joined from Dashboard while its count tiles retain the detail endpoint's counts. Settings explains this rather than reconciling it.
@@ -59,3 +61,27 @@ Dashboard classifies mileage due-soon at a fixed 1,000 km; bike detail uses 10% 
 Other gaps: no returned progress, limiting dimension, threshold metadata, standalone odometer readings, service-plus-odometer atomic write, digest-time write, or bike name in history. Unresolvable bike IDs display “Removed bike”. The reported duplicate Air Filter Replacement records on 13 Nov 2026 at 7,161 km are not deduplicated or changed. Real owner records were not fetched to verify that report.
 
 PWA icons and asset service-worker generation are retained. App data requires the network; no offline data synchronization or browser push enrollment is claimed.
+
+## Audit remediation, 2026-12-13
+
+Garage now focuses on bike management: identity, VIN, notes, odometer, schedule counts and management actions. It has no runway or charts. Container queries split wide panels and stack narrow cards. The sidebar no longer repeats an odometer.
+
+Bike-detail schedule actions live in a visible ellipsis menu. Destructive actions occur only in management menus and use AlertDialog; shared editor footers contain no deletion links. Save buttons name the actual entity/action. Direct edit-schedule URLs wait for the schedule data before mounting their stateful form.
+
+History uses one ledger with shared column headings: Date 92px, Odometer 84px right-aligned, Task 230px, flexible Notes, optional Cost and optional Bike. Visits are always expanded without group headers or chevrons. Date and odometer appear only on the first record of each visit, visits have hairline separators, and years have divider rows. Records use approximately 36px single-line rows with ellipsis and full-text titles. The second occurrence of a task within a visit is tagged “logged twice”; neither record is removed. Recent service now summarizes the latest three visits and their calendar-day ages in Manila.
+
+For BOTH schedules, only the most consumed dimension carries the API status color; the other is neutral and secondary. Ties emphasize both. The limiting text and explanation above the runway identify this as a derived interval fraction, not a backend field. Overdue bars and status split have a heavier cap. Dark due soon is lighter than overdue/on-track; light due soon is saturated ochre. Chart text in light mode is darker.
+
+Inline SVGs retain a minimum 340px plot width within their own horizontal scrolling region so 13px labels do not shrink to illegible sizes. Exact values are available through pointer/focus tooltips on chart marks. Month endpoints use month abbreviations and the current month is marked “to date.” Mobile access adds a nearby odometer action; unfiltered multiple-bike views say Choose bike rather than displaying an arbitrary bike’s reading.
+
+Service entry pairs date/odometer and cost/notes on desktop, stacking on mobile. A next-due preview was intentionally not added: the backend has no preview endpoint and client-side due-target calculations remain prohibited. Local bootstrap errors include Moto Mate identity and a local-backend configuration hint. Local no-login behavior, CSRF and all product API contracts remain unchanged. No dependencies were added in this pass.
+
+## Full-window layout refinement
+
+The outer max-width cap is removed across all routes. The sidebar anchors at the left edge; each page uses the available window width. History has no fixed vertical height and uses page scrolling, with horizontal scrolling only when necessary. Ledger text uses single-line ellipsis with full-text titles instead of clipping. GarageCard and Preferences are separate feature components built from the shared shadcn primitives. The redundant Open bike button is removed; the card itself remains a link.
+
+Settings now contains display preferences and reminder controls. Database owner identity remains an internal record relationship and is not shown as a user-managed account. Local-access and backend-rule explanation cards are removed; reminder controls retain a short, plain notice that due-soon rules currently differ between views.
+
+## Sidebar refinement
+
+The sidebar uses the shared shadcn Button and Separator primitives. A compact brand block sits above navigation; the active destination has a warm surface and accent edge. A separated footer contains labelled Quick actions, theme and collapse controls. Collapsed mode retains accessible icon buttons. The optional cmdk palette and independent mobile navigation are retained. No dependencies were added.

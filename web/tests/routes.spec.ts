@@ -102,7 +102,7 @@ test("both remainders, interval switching and mileage confirmation", async ({
     .first()
     .click();
   await page.getByLabel("Odometer (km)").fill("4000");
-  await page.getByRole("button", { name: "Save record" }).click();
+  await page.getByRole("button", { name: "Update mileage" }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   expect(writes).toBe(0);
   await page.getByRole("button", { name: "Confirm", exact: true }).click();

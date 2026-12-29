@@ -195,8 +195,10 @@ test("confirm deletes and mileage corrections; schedule type clears fields", asy
   });
   await page.goto(base + "/bikes/" + bike.id);
   await page
-    .getByRole("button", { name: "Remove schedule", exact: true })
-    .first()
+    .getByRole("button", { name: "Actions for Oil change", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Remove schedule", exact: true })
     .click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   expect(writes).toBe(0);
@@ -208,7 +210,9 @@ test("confirm deletes and mileage corrections; schedule type clears fields", asy
     .first()
     .click();
   await page.getByLabel("Odometer (km)").fill("4000");
-  await page.getByRole("button", { name: "Save record", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Update mileage", exact: true })
+    .click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   expect(writes).toBe(1);
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -280,7 +284,7 @@ test("failed service save keeps inputs and retries only when requested", async (
   await page.getByRole("option", { name: "Oil change", exact: true }).click();
   await page.getByLabel("Odometer at service (km)").fill("7161");
   await page.getByLabel("Notes (optional)").fill("Synthetic service note");
-  await page.getByRole("button", { name: "Save record", exact: true }).click();
+  await page.getByRole("button", { name: "Log service", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
     "Synthetic save failure",
   );
@@ -294,4 +298,248 @@ test("failed service save keeps inputs and retries only when requested", async (
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(writes).toBe(2);
+});
+test("schedule forms never leak bike removal and use specific labels", async ({
+  page,
+}) => {
+  await mock(page);
+  for (const path of [
+    "/bikes/" + bike.id + "/schedules/new",
+    "/bikes/" + bike.id + "/schedules/s1/edit",
+  ]) {
+    await page.goto(base + path);
+    await expect(
+      page.getByRole("button", { name: "Save schedule", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Remove bike", exact: true }),
+    ).toHaveCount(0);
+  }
+});
+test("management garage stays within viewport with two bikes", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/api/v1/motorcycles?*", (r) =>
+    r.fulfill({
+      json: {
+        success: true,
+        data: {
+          content: [
+            { ...bike, vin: "DEMO-VIN", notes: "Audit notes" },
+            {
+              ...bike,
+              id: "second-bike",
+              name: "Second workshop bike",
+              currentMileage: 18420,
+            },
+          ],
+          hasMore: false,
+        },
+      },
+    }),
+  );
+  for (const width of [1440, 1280, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + "/bikes");
+    await expect(
+      page.getByText("Second workshop bike", { exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBeTruthy();
+    await expect(page.getByRole("meter")).toHaveCount(0);
+    await page.screenshot({
+      path: "test-results/audit-fixes/garage-two-" + width + ".png",
+    });
+  }
+});
+test("chart values can be inspected by keyboard and fixed navigation stays in the viewport", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto(base + "/dashboard");
+  await expect(page.locator("svg foreignObject button").first()).toBeVisible();
+  await page.locator("svg foreignObject button").first().focus();
+  await expect(page.getByRole("tooltip")).toContainText("km");
+  await page.keyboard.press("Escape");
+  const before = await page.locator("aside").boundingBox();
+  await page.evaluate(() => scrollTo(0, 500));
+  const after = await page.locator("aside").boundingBox();
+  expect(after?.y).toBe(before?.y);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const nav = await page.locator("nav").boundingBox();
+  expect(Math.round((nav?.y || 0) + (nav?.height || 0))).toBe(800);
+});
+test("all charts fit their containers without horizontal scrolling", async ({ page }) => {
+  await mock(page);
+  await page.route("**/api/v1/service-logs?*", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          content: logs.map((log) => ({ ...log, cost: 500 })),
+          hasMore: false,
+        },
+      },
+    }),
+  );
+  for (const width of [320, 360, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ["/dashboard", "/bikes/" + bike.id]) {
+      await page.goto(base + path);
+      const charts = page.locator("svg[viewBox^='0 0 340']");
+      await expect(charts.first()).toBeVisible();
+      for (const chart of await charts.all()) {
+        const fits = await chart.evaluate((svg) => {
+          const parent = svg.parentElement!;
+          const panel = svg.closest("section")!;
+          return (
+            parent.scrollWidth <= parent.clientWidth &&
+            panel.scrollWidth <= panel.clientWidth &&
+            svg.getBoundingClientRect().width <= parent.clientWidth + 1 &&
+            getComputedStyle(parent).overflowX !== "auto"
+          );
+        });
+        expect(fits).toBe(true);
+      }
+      await charts.first().locator("xpath=ancestor::section").screenshot({
+        path: `test-results/chart-fit/${width}-${path === "/dashboard" ? "dashboard" : "bike"}.png`,
+      });
+    }
+  }
+});
+test("full-width shell, simple settings, and unclipped history", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto(base + "/dashboard");
+  await expect(page.locator("h1")).toBeVisible();
+  expect((await page.locator("aside").boundingBox())?.x).toBe(0);
+  await page.goto(base + "/settings");
+  await expect(
+    page.getByRole("heading", { name: "Display preferences", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Owner", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Status rules in this backend" }),
+  ).toHaveCount(0);
+  await page.goto(base + "/bikes");
+  await expect(page.getByText("Open bike", { exact: true })).toHaveCount(0);
+  await page.goto(base + "/history");
+  const table = page.locator('[data-slot="table-container"]');
+  expect(
+    await table.evaluate((e) => e.scrollHeight <= e.clientHeight + 1),
+  ).toBeTruthy();
+  await page.screenshot({
+    path: "test-results/layout-fixes/history-1920.png",
+    fullPage: true,
+  });
+});
+test("ledger columns and duplicate records remain compact and always visible", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/api/v1/service-logs?*", (r) =>
+    r.fulfill({
+      json: {
+        success: true,
+        data: {
+          content: [
+            {
+              id: "one",
+              motorcycleId: bike.id,
+              templateName: "Air Filter Replacement",
+              dateOfService: "2026-11-13",
+              mileageAtService: 7161,
+              cost: 0,
+              notes: "Demo note",
+            },
+            {
+              id: "two",
+              motorcycleId: bike.id,
+              templateName: "Air Filter Replacement",
+              dateOfService: "2026-11-13",
+              mileageAtService: 7161,
+              cost: null,
+              notes: null,
+            },
+            {
+              id: "three",
+              motorcycleId: bike.id,
+              templateName: "Oil change",
+              dateOfService: "2025-10-13",
+              mileageAtService: 1000,
+              cost: null,
+              notes: null,
+            },
+          ],
+          hasMore: false,
+        },
+      },
+    }),
+  );
+  await page.goto(base + "/history");
+  await expect(
+    page.getByRole("columnheader", { name: "Task", exact: true }),
+  ).toBeVisible();
+  expect(
+    (
+      await page
+        .getByRole("columnheader", { name: "Date", exact: true })
+        .boundingBox()
+    )?.width,
+  ).toBeCloseTo(92, 0);
+  expect(
+    (
+      await page
+        .getByRole("columnheader", { name: "Odometer", exact: false })
+        .boundingBox()
+    )?.width,
+  ).toBeCloseTo(84, 0);
+  expect(
+    (
+      await page
+        .getByRole("columnheader", { name: "Task", exact: true })
+        .boundingBox()
+    )?.width,
+  ).toBeCloseTo(230, 0);
+  await expect(
+    page.getByText("Air Filter Replacement", { exact: true }),
+  ).toHaveCount(2);
+  await expect(page.getByText("logged twice", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("2025", { exact: true })).toBeVisible();
+  await expect(page.locator("tbody button")).toHaveCount(0);
+  await expect(
+    page.getByRole("columnheader", { name: "Bike", exact: true }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/ledger/history.png",
+    fullPage: true,
+  });
+});
+test("sidebar has labelled footer actions and collapses from its footer", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto(base + "/dashboard");
+  await expect(page.getByText("Quick actions", { exact: true })).toBeVisible();
+  await expect(page.getByText("Light mode", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Collapse sidebar", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Expand sidebar", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Expand sidebar", exact: true })
+    .click();
+  await expect(
+    page.getByText("Collapse sidebar", { exact: true }),
+  ).toBeVisible();
 });

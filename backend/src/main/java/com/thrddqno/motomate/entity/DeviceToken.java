@@ -28,8 +28,17 @@ public class DeviceToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(name = "token", nullable = false)
-    private String token;
+    @Column(name = "token_ciphertext", nullable = false)
+    private String tokenCiphertext;
+
+    @Column(name = "token_iv", nullable = false)
+    private String tokenIv;
+
+    @Column(name = "token_hash", nullable = false, unique = true)
+    private String tokenHash;
+
+    @Column(name = "key_version", nullable = false)
+    private String keyVersion;
 
     @Column(name = "platform", nullable = false)
     @Enumerated(EnumType.STRING)
@@ -38,4 +47,8 @@ public class DeviceToken {
     @Column(name = "created_at")
     @Builder.Default
     private Instant createdAt = Instant.now();
+
+    @Column(name = "last_seen_at")
+    @Builder.Default
+    private Instant lastSeenAt = Instant.now();
 }

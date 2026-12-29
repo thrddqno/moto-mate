@@ -25,3 +25,6 @@ All paths below are prefixed /api/v1. Responses use {success,message,data,errors
 | PUT | /users/me/notification-settings | reminderThresholdDays (1–30), reminderThresholdPercent (1–50) | UserProfile |
 
 All requests include credentials. State-changing requests first obtain CSRF and send X-XSRF-TOKEN. No bearer header is used. No device-token endpoint is called.
+
+## Local single-owner mode
+GET /auth/session returns the configured existing owner without login. POST /auth/session and POST /auth/logout are denied while local mode is enabled. Product contracts and CSRF requirements are unchanged. See ../LOCAL_MODE.md.

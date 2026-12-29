@@ -60,3 +60,7 @@ Dependency installation still reports 4 moderate and 4 high audit findings. No f
 ## Deployment smoke result
 
 After the frontend-only Docker rebuild, `curl -s -o /dev/null -w ...` returned 200 for `/dashboard`, 200 for `/api/v1/auth/csrf`, and 401 for `/api/v1/auth/session` without cookies. A read-only bundle check found the Pass 2 “Services this year” KPI in the served JavaScript. `docker ps --filter name=motomate` showed the backend and healthy Postgres still running with their earlier uptime. `git diff --check -- web` passed.
+
+## Subsequent local no-login migration
+
+The current application has moved to local single-owner mode. See ../LOCAL_MODE.md for the updated configuration and verification: 44 backend tests, 12 frontend unit tests, 21 browser tests, frontend lint/build, live no-cookie browser entry, and unchanged stored record counts. The earlier Pass 2 screenshot inventory remains historical evidence of the visual redesign.
