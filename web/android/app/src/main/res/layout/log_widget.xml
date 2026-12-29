@@ -9,9 +9,10 @@
     android:orientation="horizontal"
     android:paddingStart="16dp"
     android:paddingTop="8dp"
-    android:paddingEnd="12dp"
+    android:paddingEnd="14dp"
     android:paddingBottom="8dp">
 
+    <!-- The weights shrink the number and the button when a launcher's row is too short for them. -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -36,6 +37,7 @@
             android:id="@+id/widget_due"
             android:layout_width="match_parent"
             android:layout_height="30dp"
+            android:layout_weight="1"
             android:autoSizeMaxTextSize="26sp"
             android:autoSizeMinTextSize="12sp"
             android:autoSizeTextType="uniform"
@@ -56,16 +58,15 @@
         android:orientation="vertical">
 
         <ImageView
-            android:layout_width="26dp"
-            android:layout_height="18dp"
-            android:layout_marginBottom="4dp"
+            android:layout_width="24dp"
+            android:layout_height="15dp"
+            android:layout_marginBottom="3dp"
             android:src="@drawable/widget_logo" />
 
         <ImageView
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:background="@drawable/widget_button"
-            android:scaleType="center"
-            android:src="@drawable/ic_add" />
+            android:layout_weight="1"
+            android:src="@drawable/widget_button" />
     </LinearLayout>
 </LinearLayout>
