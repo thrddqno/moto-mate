@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The card colors in src/theme.css. -->
+<resources>
+    <color name="widget_background">#FFFDF8</color>
+    <color name="widget_primary">#FFB81C</color>
+    <color name="widget_on_primary">#14120F</color>
+    <color name="widget_text">#26221C</color>
+    <color name="widget_muted">#514939</color>
+</resources>

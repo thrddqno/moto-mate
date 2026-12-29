@@ -72,3 +72,6 @@ docker-compose.override.yml
 .bak
 .orig
 .tmp
+
+*.jks
+*.keystore

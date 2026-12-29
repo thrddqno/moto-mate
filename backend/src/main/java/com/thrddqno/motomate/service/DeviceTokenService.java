@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Service
@@ -18,20 +19,29 @@ public class DeviceTokenService {
 
     private final DeviceTokenRepository deviceTokenRepository;
     private final UserRepository userRepository;
+    private final DeviceTokenCryptoService deviceTokenCryptoService;
 
     @Transactional
     public void registerDeviceToken(String token, Platform platform, UUID userId) {
         userRepository.findById(userId).ifPresent(user -> {
-            deviceTokenRepository.findByToken(token).ifPresentOrElse(
+            DeviceTokenCryptoService.EncryptedDeviceToken encryptedToken = deviceTokenCryptoService.encrypt(token);
+            deviceTokenRepository.findByTokenHash(encryptedToken.hash()).ifPresentOrElse(
                     existing -> {
                         existing.setPlatform(platform);
                         existing.setUser(user);
+                        existing.setTokenCiphertext(encryptedToken.ciphertext());
+                        existing.setTokenIv(encryptedToken.iv());
+                        existing.setKeyVersion(encryptedToken.keyVersion());
+                        existing.setLastSeenAt(Instant.now());
                         deviceTokenRepository.save(existing);
                         log.info("Updated device token for user {}", userId);
                     },
                     () -> {
                         DeviceToken deviceToken = DeviceToken.builder()
-                                .token(token)
+                                .tokenCiphertext(encryptedToken.ciphertext())
+                                .tokenIv(encryptedToken.iv())
+                                .tokenHash(encryptedToken.hash())
+                                .keyVersion(encryptedToken.keyVersion())
                                 .platform(platform)
                                 .user(user)
                                 .build();
@@ -44,9 +54,7 @@ public class DeviceTokenService {
 
     @Transactional
     public void unregisterDeviceToken(String token, UUID userId) {
-        deviceTokenRepository.findByToken(token)
-                .filter(dt -> dt.getUser().getId().equals(userId))
-                .ifPresent(deviceTokenRepository::delete);
+        deviceTokenRepository.deleteByTokenHashAndUserId(deviceTokenCryptoService.hash(token), userId);
         log.info("Unregistered device token for user {}", userId);
     }
 }

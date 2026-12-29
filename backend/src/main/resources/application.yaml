@@ -23,3 +23,25 @@ firebase:
 
 server:
   port: ${PORT:8081}
+
+app:
+  single-owner:
+    enabled: ${SINGLE_OWNER_ENABLED:false}
+    user-id: ${SINGLE_OWNER_USER_ID:}
+  sync:
+    token: ${SYNC_TOKEN:}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}
+  auth:
+    session-cookie:
+      name: ${SESSION_COOKIE_NAME:MOTO_MATE_SESSION}
+      lifetime-seconds: ${SESSION_COOKIE_LIFETIME_SECONDS:604800}
+      secure: ${SESSION_COOKIE_SECURE:false}
+      same-site: ${SESSION_COOKIE_SAME_SITE:Lax}
+
+security:
+  device-token:
+    encryption-key-base64: ${DEVICE_TOKEN_ENCRYPTION_KEY_BASE64:}
+    hash-key-base64: ${DEVICE_TOKEN_HASH_KEY_BASE64:}
+    key-version: ${DEVICE_TOKEN_KEY_VERSION:v1}

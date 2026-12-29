@@ -1,0 +1,80 @@
+import { Link } from "react-router-dom";
+import { Button } from "./components/ui/button";
+import { Panel, BikeOdometer } from "./visuals";
+import { Status } from "./ui";
+import { date } from "./format";
+import type { Motorcycle, DashboardItem, ServiceLog } from "./types";
+export function GarageCard({
+  bike: b,
+  items,
+  logs,
+  onLog,
+  onMileage,
+  onEdit,
+}: {
+  bike: Motorcycle;
+  items: DashboardItem[];
+  logs: ServiceLog[];
+  onLog: () => void;
+  onMileage: () => void;
+  onEdit: () => void;
+}) {
+  return (
+    <Panel className="relative min-w-0 @container">
+      <Link
+        to={"/bikes/" + b.id}
+        aria-label={"Open " + b.name}
+        className="absolute inset-0 rounded-lg focus-visible:outline-ring"
+      />
+      <div className="pointer-events-none relative grid min-w-0 gap-4 @[720px]:grid-cols-2">
+        <div>
+          <BikeOdometer bike={b} />
+          <p className="mt-2">
+            {[b.year, b.make, b.model].filter(Boolean).join(" ")}
+          </p>
+          <div className="my-3 flex flex-wrap gap-3">
+            {["OVERDUE", "DUE_SOON", "UPCOMING"].map((s) => (
+              <span key={s}>
+                <Status value={s} />{" "}
+                <b>
+                  {
+                    items.filter(
+                      (i) => i.motorcycleId === b.id && i.status === s,
+                    ).length
+                  }
+                </b>
+              </span>
+            ))}
+          </div>
+          <p className="text-sm">
+            Last service:{" "}
+            {date(logs.find((l) => l.motorcycleId === b.id)?.dateOfService)}
+          </p>
+          <div className="pointer-events-auto mt-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => onLog()}>
+              Log service
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onMileage()}>
+              Update mileage
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onEdit()}>
+              Edit
+            </Button>
+          </div>
+        </div>
+        <dl className="grid gap-3 min-w-0">
+          <div>
+            <dt className="text-sm text-muted-foreground">VIN</dt>
+            <dd className="break-all">{b.vin || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-muted-foreground">Notes</dt>
+            <dd className="whitespace-pre-wrap break-words">
+              {b.notes || "—"}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </Panel>
+  );
+}

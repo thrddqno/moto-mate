@@ -14,6 +14,7 @@ import com.thrddqno.motomate.entity.ServiceLog;
 import com.thrddqno.motomate.entity.User;
 import com.thrddqno.motomate.enums.IntervalType;
 import com.thrddqno.motomate.exception.ResourceNotFoundException;
+import com.thrddqno.motomate.exception.SupersededException;
 import com.thrddqno.motomate.repository.MaintenanceScheduleRepository;
 import com.thrddqno.motomate.repository.MaintenanceTemplateRepository;
 import com.thrddqno.motomate.repository.MotorcycleRepository;
@@ -27,9 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -152,10 +155,20 @@ public class MotorcycleService {
 
     @Transactional
     public MotorcycleResponse createMotorcycle(CreateMotorcycleRequest request, UUID userId) {
+        return createMotorcycle(request, userId, UUID.randomUUID(), Map.of(), Instant.now());
+    }
+
+    /** @param scheduleIds IDs to use for the starting schedules, by template; others get a random one */
+    @Transactional
+    public MotorcycleResponse createMotorcycle(CreateMotorcycleRequest request, UUID userId, UUID id,
+                                               Map<UUID, UUID> scheduleIds, Instant at) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         Motorcycle motorcycle = Motorcycle.builder()
+                .id(id)
+                .createdAt(at)
+                .updatedAt(at)
                 .user(user)
                 .name(request.getName())
                 .make(request.getMake())
@@ -179,10 +192,14 @@ public class MotorcycleService {
         }
 
         Integer currentMileage = motorcycle.getCurrentMileage();
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.ofInstant(at, ZoneId.systemDefault());
 
         for (MaintenanceTemplate template : templates) {
+            UUID scheduleId = scheduleIds.get(template.getId());
             MaintenanceSchedule schedule = MaintenanceSchedule.builder()
+                    .id(scheduleId != null ? scheduleId : UUID.randomUUID())
+                    .createdAt(at)
+                    .updatedAt(at)
                     .motorcycle(motorcycle)
                     .template(template)
                     .intervalType(template.getDefaultIntervalMileage() != null && template.getDefaultIntervalDays() != null
@@ -212,9 +229,18 @@ public class MotorcycleService {
 
     @Transactional
     public MotorcycleResponse updateMotorcycle(UUID motorcycleId, UpdateMotorcycleRequest request, UUID userId) {
+        return updateMotorcycle(motorcycleId, request, userId, Instant.now());
+    }
+
+    @Transactional
+    public MotorcycleResponse updateMotorcycle(UUID motorcycleId, UpdateMotorcycleRequest request, UUID userId, Instant at) {
         Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
                 .filter(m -> m.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
+
+        if (motorcycle.getUpdatedAt().isAfter(at)) {
+            throw new SupersededException();
+        }
 
         motorcycle.setName(request.getName());
         motorcycle.setMake(request.getMake());
@@ -232,7 +258,7 @@ public class MotorcycleService {
             motorcycle.setIsActive(request.getIsActive());
         }
 
-        motorcycle.setUpdatedAt(Instant.now());
+        motorcycle.setUpdatedAt(at);
 
         Motorcycle saved = motorcycleRepository.save(motorcycle);
         return toResponse(saved);
@@ -240,23 +266,41 @@ public class MotorcycleService {
 
     @Transactional
     public void deleteMotorcycle(UUID motorcycleId, UUID userId) {
+        deleteMotorcycle(motorcycleId, userId, Instant.now());
+    }
+
+    @Transactional
+    public void deleteMotorcycle(UUID motorcycleId, UUID userId, Instant at) {
         Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
                 .filter(m -> m.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
 
-        motorcycle.setDeletedAt(Instant.now());
-        motorcycle.setUpdatedAt(Instant.now());
+        if (motorcycle.getUpdatedAt().isAfter(at)) {
+            throw new SupersededException();
+        }
+
+        motorcycle.setDeletedAt(at);
+        motorcycle.setUpdatedAt(at);
         motorcycleRepository.save(motorcycle);
     }
 
     @Transactional
     public MotorcycleResponse updateMileage(UUID motorcycleId, Integer mileage, UUID userId) {
+        return updateMileage(motorcycleId, mileage, userId, Instant.now());
+    }
+
+    @Transactional
+    public MotorcycleResponse updateMileage(UUID motorcycleId, Integer mileage, UUID userId, Instant at) {
         Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
                 .filter(m -> m.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
 
+        if (motorcycle.getUpdatedAt().isAfter(at)) {
+            throw new SupersededException();
+        }
+
         motorcycle.setCurrentMileage(mileage);
-        motorcycle.setUpdatedAt(Instant.now());
+        motorcycle.setUpdatedAt(at);
 
         Motorcycle saved = motorcycleRepository.save(motorcycle);
         return toResponse(saved);

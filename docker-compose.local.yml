@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: motomate_admin
       POSTGRES_PASSWORD: motomate_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - motomate_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,12 +22,22 @@ services:
     container_name: motomate_backend
     restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
+      SINGLE_OWNER_ENABLED: ${SINGLE_OWNER_ENABLED:-true}
+      SINGLE_OWNER_USER_ID: ${SINGLE_OWNER_USER_ID:-}
+      SYNC_TOKEN: ${SYNC_TOKEN:-}
+      TZ: Asia/Manila
       DB_URL: jdbc:postgresql://postgres:5432/motomate_dev
       DB_USERNAME: motomate_admin
       DB_PASSWORD: motomate_password
       FIREBASE_SERVICE_ACCOUNT_PATH: /etc/firebase/firebase-service-account.json
+      DEVICE_TOKEN_ENCRYPTION_KEY_BASE64: ${DEVICE_TOKEN_ENCRYPTION_KEY_BASE64:-}
+      DEVICE_TOKEN_HASH_KEY_BASE64: ${DEVICE_TOKEN_HASH_KEY_BASE64:-}
+      DEVICE_TOKEN_KEY_VERSION: ${DEVICE_TOKEN_KEY_VERSION:-v1}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4173,http://127.0.0.1:4173,http://localhost:5173,http://127.0.0.1:5173}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
     volumes:
       - ./backend/src/main/resources/firebase-service-account.json:/etc/firebase/firebase-service-account.json:ro
     depends_on:

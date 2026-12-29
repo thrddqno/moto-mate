@@ -10,7 +10,8 @@
 
 - `backend/` is the real app today: Spring Boot API, Flyway migrations, Firebase auth, reminder scheduler, and unit tests all live here.
 - Backend Java package names are under `com.thrddqno.motomate`, not `com.motomate` from stale planning docs.
-- `web/` exists but is still close to the default Vite React scaffold. Do not assume product features already exist there.
+- `web/` is the React frontend. The same code ships as the Android app: `vite build --mode app` makes `request()` in `src/api.ts` answer from on-device SQLite (`src/local/`) instead of the API.
+- `web/android/` is the Capacitor project. `SyncWorker` sends waiting changes while the app is closed.
 - There is no root workspace runner. Run commands inside `backend/` or `web/` directly.
 
 ## Commands
@@ -24,6 +25,7 @@
 - Web dev from `web/`: `npm run dev`
 - Web build from `web/`: `npm run build`
 - Web lint from `web/`: `npm run lint`
+- Android build from `web/`: `npm run build:app`, then `./gradlew assembleDebug` in `web/android/`
 
 ## Backend Facts That Matter
 
@@ -54,11 +56,18 @@
 - Reminder scheduling is already implemented as a daily `8 AM` cron in `ReminderScheduler`.
 - The current backend includes optional service-log `cost` and user notification threshold fields even though `PLAN.md` contains stale discussion around those areas. Do not remove them as "cleanup" unless asked.
 
+## Phone Sync
+
+- The phone replays its changes through `POST /api/v1/sync` (`SyncService`), then replaces its records with the returned snapshot.
+- `src/local/rules.ts` mirrors due-date and status rules from the backend services. Change both together.
+- A new write endpoint used by the UI also needs a route in `src/local/store.ts` and a `SyncOpType`.
+- `SyncIntegrationTest` runs only when `SYNC_TEST_DB_URL` points to an empty, disposable Postgres database.
+
 ## Testing Guidance
 
 - Existing backend coverage is mostly service-level Mockito tests plus one `@SpringBootTest` smoke test.
 - For backend business logic changes, add or update focused service tests first; that matches the existing suite and is the fastest verification path.
-- The web app currently has no test setup. Do not assume Vitest or RTL is already wired in.
+- Web tests run with Vitest: `npx vitest run` from `web/`.
 
 ## Practical Workflow
 

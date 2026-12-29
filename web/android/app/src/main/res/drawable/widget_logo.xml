@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_launcher_foreground.xml without its margins. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="22dp"
+    android:viewportWidth="380"
+    android:viewportHeight="230">
+    <group
+        android:translateX="-83"
+        android:translateY="-182">
+        <path android:fillColor="@color/widget_primary" android:pathData="M88 322c0-47 38-85 85-85 33 0 62 19 76 47h44c14-28 43-47 76-47 47 0 85 38 85 85s-38 85-85 85c-42 0-77-31-84-71h-68c-7 40-42 71-84 71-47 0-85-38-85-85Z" />
+        <path android:fillColor="@color/widget_background" android:pathData="M131 322a42 42 0 1 0 84 0a42 42 0 1 0 -84 0Z" />
+        <path android:fillColor="@color/widget_background" android:pathData="M327 322a42 42 0 1 0 84 0a42 42 0 1 0 -84 0Z" />
+        <path android:fillColor="#40C4FF" android:pathData="M176 186h105l46 76h-55l-27-39h-69v-37Z" />
+        <path android:fillColor="@color/widget_muted" android:pathData="M263 186h72l29 34h-80l-21-34Z" />
+    </group>
+</vector>
