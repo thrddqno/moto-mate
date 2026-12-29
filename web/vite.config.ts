@@ -8,10 +8,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwind(),
-    // The phone app ships its own files; a service worker would serve stale ones after an update.
+    // Only for the manifest. A service worker showed the previous site after every update, so the
+    // one shipped now removes itself, and its saved files, from browsers that still have the old one.
     mode !== "app" &&
       VitePWA({
-        registerType: "autoUpdate",
+        selfDestroying: true,
+        injectRegister: false,
         manifest: {
           name: "Moto Mate",
           short_name: "Moto Mate",
@@ -31,7 +33,6 @@ export default defineConfig(({ mode }) => ({
             },
           ],
         },
-        workbox: { navigateFallbackDenylist: [/^\/api\//], runtimeCaching: [] },
       }),
   ],
 }));

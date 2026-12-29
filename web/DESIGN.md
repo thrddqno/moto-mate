@@ -60,7 +60,7 @@ Dashboard classifies mileage due-soon at a fixed 1,000 km; bike detail uses 10% 
 
 Other gaps: no returned progress, limiting dimension, threshold metadata, standalone odometer readings, service-plus-odometer atomic write, digest-time write, or bike name in history. Unresolvable bike IDs display “Removed bike”. The reported duplicate Air Filter Replacement records on 13 Nov 2026 at 7,161 km are not deduplicated or changed. Real owner records were not fetched to verify that report.
 
-PWA icons and asset service-worker generation are retained. App data requires the network; no offline data synchronization or browser push enrollment is claimed.
+PWA icons and the manifest are retained. There is no service worker: it showed the previous site after every update, so `sw.js` now only removes itself from browsers that still have it. App data requires the network; no offline data synchronization or browser push enrollment is claimed.
 
 ## Audit remediation, 2026-12-13
 
