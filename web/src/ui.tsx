@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   Children,
   isValidElement,
   type ReactNode,
@@ -14,6 +15,7 @@ import {
   CheckCircle,
   PauseCircle,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { usePhone } from "./use-phone";
 import {
@@ -70,15 +72,49 @@ export function Status({ value }: { value: string }) {
     </Badge>
   );
 }
+/** A titled part of a phone page or of the settings. */
+export function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="mt-7 min-w-0">
+      <div className="mb-2 flex min-h-11 items-center justify-between gap-2 px-1">
+        <h2>{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+/** Rows that read as one block: round outside, nearly square between. */
+export const Rows = ({ children }: { children: ReactNode }) => (
+  <ul className="grid grid-cols-1 gap-0.5 overflow-hidden rounded-3xl *:overflow-hidden *:rounded-md">
+    {children}
+  </ul>
+);
 export function Empty({
+  icon: Icon,
   children,
   action,
 }: {
+  /** Shown on phones. */
+  icon?: LucideIcon;
   children: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3 p-5 text-center">
+    <div className="flex flex-wrap items-center justify-center gap-3 p-5 text-center max-md:flex-col">
+      {Icon && (
+        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-primary md:hidden">
+          <Icon className="size-6" />
+        </span>
+      )}
       <p>{children}</p>
       {action}
     </div>
@@ -94,10 +130,11 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex items-center justify-between gap-3 rounded border border-destructive/40 p-4"
+      className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 p-4 max-md:rounded-3xl"
     >
       <p>{error.message}</p>
-      <Button variant="outline" onClick={retry}>
+      {/* Inside a form, a button without a type would also submit it. */}
+      <Button type="button" variant="outline" onClick={retry}>
         Retry
       </Button>
     </div>
@@ -105,13 +142,14 @@ export function ErrorState({
 }
 export function Loading() {
   return (
-    <div role="status" aria-label="Loading" className="grid gap-3 p-4">
+    <div role="status" aria-label="Loading" className="grid gap-3 md:p-4">
       <Skeleton className="h-8 w-2/3" />
       <Skeleton className="h-16 w-full" />
       <Skeleton className="h-16 w-full" />
     </div>
   );
 }
+const sheetExit = 300;
 export function Overlay({
   title,
   close,
@@ -120,24 +158,36 @@ export function Overlay({
 }: {
   title: string;
   close: () => void;
-  children: ReactNode;
+  /** Receives the way to close it, which on phones first slides the sheet out. */
+  children: (close: () => void) => ReactNode;
   side?: boolean;
 }) {
   const mobile = usePhone();
+  const [leaving, leave] = useState(false);
+  const closed = useRef(close);
+  useEffect(() => {
+    closed.current = close;
+  });
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => closed.current(), sheetExit);
+    return () => clearTimeout(timer);
+  }, [leaving]);
   const focus = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
     const original = focus.current;
     return () => original?.focus();
   }, []);
-  if (mobile)
+  if (mobile) {
+    const slideOut = () => leave(true);
     return (
-      <Drawer.Root open onOpenChange={(v) => !v && close()}>
+      <Drawer.Root open={!leaving} onOpenChange={(v) => !v && slideOut()}>
         <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
+          <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60" />
           {/* Scrolls inside, because the drawer pads itself with a tall filler that must not be scrollable. */}
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-24px-var(--safe-area-inset-top,env(safe-area-inset-top)))] flex-col rounded-t-[32px] bg-card">
-            <Drawer.Handle className="mt-3 shrink-0" />
-            <div className="min-h-0 overflow-y-auto px-5 pt-3 pb-[max(20px,var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-24px-var(--safe-top))] flex-col rounded-t-4xl bg-card outline-none">
+            <Drawer.Handle className="mt-3 shrink-0 bg-input!" />
+            <div className="min-h-0 overflow-y-auto px-5 pt-3 pb-[calc(20px+var(--safe-bottom))]">
               <div className="mb-4 flex items-center justify-between">
                 <Drawer.Title className="text-2xl font-semibold">
                   {title}
@@ -145,9 +195,9 @@ export function Overlay({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-12"
+                  className="-mr-3 size-12"
                   aria-label="Close"
-                  onClick={close}
+                  onClick={slideOut}
                 >
                   <X className="size-6" />
                 </Button>
@@ -155,19 +205,20 @@ export function Overlay({
               <Drawer.Description className="sr-only">
                 {title} form
               </Drawer.Description>
-              {children}
+              {children(slideOut)}
             </div>
           </Drawer.Content>
         </Drawer.Portal>
       </Drawer.Root>
     );
+  }
   if (side)
     return (
       <Sheet open onOpenChange={(v) => !v && close()}>
         <SheetContent className="overflow-y-auto p-5">
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription className="sr-only">{title} form</SheetDescription>
-          {children}
+          {children(close)}
         </SheetContent>
       </Sheet>
     );
@@ -176,7 +227,7 @@ export function Overlay({
       <DialogContent className="max-h-[92dvh] overflow-y-auto border bg-card shadow-none sm:max-w-lg">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="sr-only">{title} form</DialogDescription>
-        {children}
+        {children(close)}
       </DialogContent>
     </Dialog>
   );
@@ -186,6 +237,8 @@ export function Confirm({
   onOpenChange,
   title,
   description,
+  action,
+  destructive = false,
   onConfirm,
   pending = false,
   error,
@@ -194,6 +247,9 @@ export function Confirm({
   onOpenChange: (v: boolean) => void;
   title: string;
   description: string;
+  /** What confirming does, for its button. */
+  action: string;
+  destructive?: boolean;
   onConfirm: () => void;
   pending?: boolean;
   error?: Error | null;
@@ -212,8 +268,17 @@ export function Confirm({
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" disabled={pending} onClick={onConfirm}>
-            {pending ? "Saving…" : "Confirm"}
+          <Button
+            type="button"
+            className={
+              destructive
+                ? "bg-destructive text-background hover:bg-destructive/90"
+                : ""
+            }
+            disabled={pending}
+            onClick={onConfirm}
+          >
+            {pending ? "Saving…" : action}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

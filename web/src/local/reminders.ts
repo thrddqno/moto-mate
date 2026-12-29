@@ -39,10 +39,24 @@ export async function remindersAllowed(ask = false) {
     : await LocalNotifications.checkPermissions();
   return permission.display === "granted";
 }
+const switchedOn = async (store: Store) =>
+  (await store.meta()).reminders !== "off";
+export const remindersOn = async (store: Store) =>
+  (await switchedOn(store)) && (await remindersAllowed());
+export async function setReminders(store: Store, on: boolean) {
+  if (on && !(await remindersAllowed(true)))
+    throw new Error(
+      "Notifications are blocked. Allow them for Moto Mate in Android settings.",
+    );
+  await store.setMeta({ reminders: on ? "on" : "off" });
+  await scheduleReminders(store);
+}
 export async function scheduleReminders(store: Store) {
   if (!(await remindersAllowed())) return;
   const { LocalNotifications } = await import("@capacitor/local-notifications");
-  const reminders = upcomingReminders(await store.state());
+  const reminders = (await switchedOn(store))
+    ? upcomingReminders(await store.state())
+    : [];
   const { notifications } = await LocalNotifications.getPending();
   if (notifications.length) await LocalNotifications.cancel({ notifications });
   if (reminders.length)

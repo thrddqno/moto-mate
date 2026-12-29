@@ -46,7 +46,7 @@ export function Sidebar({
           <br /> Mate
         </span>
       </Link>
-      <nav className="grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-20 max-md:flex max-md:bg-card max-md:px-2 max-md:pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))]">
+      <nav className="grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-20 max-md:flex max-md:bg-card max-md:px-2 max-md:pb-[var(--safe-bottom)]">
         {destinations.map(([to, label, Icon]) => (
           <NavLink
             key={to}

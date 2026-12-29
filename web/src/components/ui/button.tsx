@@ -56,7 +56,7 @@ function Button({
       data-size={size}
       className={cn(
         buttonVariants({ variant, size, className }),
-        "max-md:min-h-11 max-md:min-w-11",
+        "max-md:min-h-11 max-md:min-w-11 max-md:rounded-full max-md:text-[15px]",
       )}
       {...props}
     />

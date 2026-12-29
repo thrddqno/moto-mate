@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
+  Bike,
+  BookOpen,
   Check,
   ChevronDown,
   Gauge,
@@ -13,6 +15,7 @@ import {
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { Skeleton } from "./components/ui/skeleton";
 import {
   byUrgency,
   groupVisits,
@@ -21,8 +24,10 @@ import {
   statuses,
   used,
 } from "./display";
+import { bikeFields, bikeValues, type FieldValues } from "./fields";
 import { date, money, number, shortDate } from "./format";
-import { Empty, Status } from "./ui";
+import { SettingsFields, SettingsSection } from "./settings";
+import { Empty, Rows, Section, Status } from "./ui";
 import { Headline, MonthChart, OdometerChart, Panel } from "./visuals";
 import type {
   DashboardItem,
@@ -70,23 +75,17 @@ export function PhoneHeader({
     </header>
   );
 }
-function Section({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
+/** Stands in for a page while it loads: its main card, if it has one, and a list. */
+export function PhoneLoading({ card = "" }: { card?: string }) {
   return (
-    <section className="mt-7 min-w-0">
-      <div className="mb-2 flex min-h-11 items-center justify-between gap-2 px-1">
-        <h2>{title}</h2>
-        {action}
+    <div role="status" aria-label="Loading">
+      {card && <Skeleton className={"mb-7 rounded-4xl " + card} />}
+      <div className="grid gap-0.5 overflow-hidden rounded-3xl">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-[74px]" />
+        ))}
       </div>
-      {children}
-    </section>
+    </div>
   );
 }
 /** The one action every record page shares. */
@@ -94,7 +93,7 @@ export function LogFab({ onClick }: { onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="press fixed bottom-[calc(96px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] right-4 z-10 flex h-16 items-center gap-2 rounded-[20px] bg-brand pl-5 pr-6 text-lg font-semibold text-brand-foreground shadow-lg shadow-black/30 active:rounded-[32px]"
+      className="press fixed bottom-[calc(96px+var(--safe-bottom))] right-4 z-10 flex h-16 items-center gap-2 rounded-[20px] bg-brand pl-5 pr-6 text-lg font-semibold text-brand-foreground shadow-lg shadow-black/30 active:rounded-4xl"
     >
       <Plus className="size-6" />
       Log
@@ -134,7 +133,7 @@ function Hero({
   return (
     <section
       className={
-        "relative overflow-hidden rounded-[32px] p-6 " +
+        "relative overflow-hidden rounded-4xl p-6 " +
         (calm
           ? "bg-raised text-foreground"
           : i.status === "OVERDUE"
@@ -269,12 +268,6 @@ function TaskRow({
     </li>
   );
 }
-/** Rows that read as one block: round outside, nearly square between. */
-const Rows = ({ children }: { children: ReactNode }) => (
-  <ul className="grid gap-0.5 overflow-hidden rounded-3xl *:overflow-hidden *:rounded-md">
-    {children}
-  </ul>
-);
 
 function BikeChips({
   bikes,
@@ -361,7 +354,7 @@ export function PhoneDashboard({
       {next ? (
         <Hero item={next} bike={!one} onLog={() => onLog(next)} />
       ) : (
-        <div className="rounded-[32px] bg-card p-4">
+        <div className="rounded-4xl bg-card p-4">
           {bikes.length ? (
             <Empty
               action={<Button onClick={onAddSchedule}>Add schedule</Button>}
@@ -369,7 +362,7 @@ export function PhoneDashboard({
               No active schedules.
             </Empty>
           ) : (
-            <Empty action={addBike}>
+            <Empty icon={Bike} action={addBike}>
               Add your bike to see what it needs next.
             </Empty>
           )}
@@ -398,23 +391,25 @@ export function PhoneDashboard({
           )}
         </Section>
       )}
-      <Section
-        title="Recent visits"
-        action={
-          <Link
-            className="flex min-h-11 items-center font-medium text-primary"
-            to="/history"
-          >
-            View all
-          </Link>
-        }
-      >
-        <Visits
-          logs={logs.filter((l) => mine(l.motorcycleId))}
-          bikes={bikes}
-          limit={2}
-        />
-      </Section>
+      {bikes.length > 0 && (
+        <Section
+          title="Recent visits"
+          action={
+            <Link
+              className="flex min-h-11 items-center font-medium text-primary"
+              to="/history"
+            >
+              View all
+            </Link>
+          }
+        >
+          <Visits
+            logs={logs.filter((l) => mine(l.motorcycleId))}
+            bikes={bikes}
+            limit={2}
+          />
+        </Section>
+      )}
     </>
   );
 }
@@ -432,7 +427,7 @@ function Visits({
   if (!visits.length)
     return (
       <div className="rounded-3xl bg-card p-4">
-        <Empty>No service records yet.</Empty>
+        <Empty icon={BookOpen}>No service records yet.</Empty>
       </div>
     );
   return (
@@ -457,7 +452,13 @@ function Visits({
           <li key={first.id}>
             {!limit &&
               year !== visits[index - 1]?.[0].dateOfService.slice(0, 4) && (
-                <h2 className="mb-3 mt-4 px-1 font-display text-3xl">{year}</h2>
+                <h2
+                  className={
+                    "mb-3 px-1 font-display text-3xl " + (index ? "mt-4" : "")
+                  }
+                >
+                  {year}
+                </h2>
               )}
             <div className="flex gap-4 rounded-3xl bg-card p-3">
               <time
@@ -523,7 +524,7 @@ export function PhoneGarage({
   onMileage: (bike: string) => void;
 }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       {bikes.map((b) => {
         const count = (s: string) =>
             items.filter((i) => i.motorcycleId === b.id && i.status === s)
@@ -533,12 +534,12 @@ export function PhoneGarage({
         return (
           <article
             key={b.id}
-            className="press relative rounded-[32px] bg-card p-5 active:scale-[0.98]"
+            className="press relative rounded-4xl bg-card p-5 active:scale-[0.98]"
           >
             <Link
               to={"/bikes/" + b.id}
               aria-label={"Open " + b.name}
-              className="absolute inset-0 rounded-[32px]"
+              className="absolute inset-0 rounded-4xl"
             />
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -596,6 +597,7 @@ export function PhoneBike({
   onLog,
   onMileage,
   onAddSchedule,
+  onEdit,
   scheduleMenu,
 }: {
   bike: MotorcycleDetail;
@@ -604,6 +606,8 @@ export function PhoneBike({
   onLog: (s: Schedule) => void;
   onMileage: () => void;
   onAddSchedule: () => void;
+  /** Saves the bike with some of its details changed. */
+  onEdit: (changed: FieldValues) => Promise<unknown>;
   scheduleMenu: (s: Schedule) => ReactNode;
 }) {
   const active = bike.schedules
@@ -612,14 +616,10 @@ export function PhoneBike({
         return item ? [{ s, item }] : [];
       })
       .sort((a, b) => byUrgency(a.item, b.item)),
-    others = bike.schedules.filter((s) => !active.some((a) => a.s === s)),
-    details = [
-      ["VIN", bike.vin],
-      ["Notes", bike.notes],
-    ].filter(([, value]) => value);
+    others = bike.schedules.filter((s) => !active.some((a) => a.s === s));
   return (
     <>
-      <section className="flex items-end justify-between gap-3 rounded-[32px] bg-raised p-5">
+      <section className="flex items-end justify-between gap-3 rounded-4xl bg-raised p-5">
         <div>
           <p>Odometer</p>
           <div className="mt-1 flex items-baseline gap-2 *:first:text-6xl">
@@ -708,21 +708,19 @@ export function PhoneBike({
           bikes={[bike]}
         />
       </Panel>
-      {details.length > 0 && (
-        <dl className="mt-7 grid gap-3 px-1">
-          {details.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-sm text-muted-foreground">{label}</dt>
-              <dd className="whitespace-pre-wrap break-words">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <SettingsSection title="Bike details">
+        <SettingsFields
+          fields={bikeFields}
+          values={bikeValues(bike)}
+          save={onEdit}
+        />
+      </SettingsSection>
     </>
   );
 }
 
 export function PhoneHistory({
+  clear,
   bikes,
   logs,
   visits,
@@ -735,6 +733,8 @@ export function PhoneHistory({
   to,
   onTo,
 }: {
+  /** Drops the search and every filter. */
+  clear: () => void;
   bikes: Motorcycle[];
   /** Everything, for the charts. */
   logs: ServiceLog[];
@@ -832,9 +832,22 @@ export function PhoneHistory({
           {!Array.isArray(visits) ? (
             <div className="mt-4">{visits}</div>
           ) : !visits.length && (task || from || to || filter) ? (
-            <Empty>No service records match these filters.</Empty>
+            <div className="mt-4 rounded-3xl bg-card p-4">
+              <Empty
+                icon={Search}
+                action={
+                  <Button variant="secondary" onClick={clear}>
+                    Clear filters
+                  </Button>
+                }
+              >
+                No service records match these filters.
+              </Empty>
+            </div>
           ) : (
-            <Visits logs={visits as ServiceLog[]} bikes={bikes} />
+            <div className="mt-4">
+              <Visits logs={visits as ServiceLog[]} bikes={bikes} />
+            </div>
           )}
         </>
       )}

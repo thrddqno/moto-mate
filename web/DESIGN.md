@@ -85,3 +85,20 @@ Settings now contains display preferences and reminder controls. Database owner 
 ## Sidebar refinement
 
 The sidebar uses the shared shadcn Button and Separator primitives. A compact brand block sits above navigation; the active destination has a warm surface and accent edge. A separated footer contains labelled Quick actions, theme and collapse controls. Collapsed mode retains accessible icon buttons. The optional cmdk palette and independent mobile navigation are retained. No dependencies were added.
+
+## Settings and editing
+
+Settings, the home server page and a bike's details on the phone share the parts in `src/settings.tsx`: `SettingsSection`, `SettingsRow`, `SettingsToggleRow`, `SettingsFields` and `EditFieldSheet`. What can be edited is described once, in the lists in `src/fields.ts`, which the full forms use too.
+
+- New editable field: add it to its list in `src/fields.ts`. It gets a row, an edit sheet and a place in the form. A new bike or reminder field also needs a value where its list is shown and support in the API and `src/local/store.ts`.
+- New on/off choice: add a `SettingsToggleRow`.
+- New page: add a `SettingsRow` with `to`, and its route in `App.tsx`.
+
+This replaces the separate display-preference and reminder cards described above, on desktop as well. There is no Account group because the app has no sign-in. Settings that exist only in the Android app live in `src/local/PhoneSettings.tsx`, which the web build never loads.
+
+## Phone polish
+
+- Corners: 32px for a page's main card and sheets, 24px for groups and panels, 16px for inputs, pills for buttons.
+- Sheets slide out before they close, so `Overlay` hands its children the way to close it.
+- Android's back button closes what is open, then goes up a page, then leaves the app (`src/local/back.ts`).
+- A button inside a form needs `type="button"` unless it submits.

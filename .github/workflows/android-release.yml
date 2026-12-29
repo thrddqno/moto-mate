@@ -33,6 +33,8 @@ jobs:
 
       - name: Test and build web files
         working-directory: web
+        env:
+          VITE_APP_VERSION: ${{ github.ref_name }}
         run: |
           npm ci
           npm run lint

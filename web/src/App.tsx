@@ -1,7 +1,14 @@
 import { Sidebar } from "./Sidebar";
 import { GarageCard } from "./GarageCard";
 import { Preferences } from "./Preferences";
-import { useState, useEffect, type FormEvent, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   useQuery,
@@ -17,8 +24,12 @@ import {
   Wrench,
   Search,
   MoreHorizontal,
-  Sun,
-  Moon,
+  ArrowLeft,
+  Bike,
+  Pause,
+  Pencil,
+  Play,
+  Trash2,
 } from "lucide-react";
 import { isApp, request, all } from "./api";
 import {
@@ -33,6 +44,17 @@ import {
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { Switch } from "./components/ui/switch";
+import {
+  bikeFields,
+  bikeValues,
+  intervalFields,
+  logFields,
+  newBikeOdometer,
+  readFields,
+  type FieldValues,
+} from "./fields";
+import { FieldInput } from "./settings";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -63,6 +85,7 @@ import {
   PhoneGarage,
   PhoneHeader,
   PhoneHistory,
+  PhoneLoading,
 } from "./phone";
 
 import { number, date, today } from "./format";
@@ -87,6 +110,12 @@ type Editor = {
   /** From the widget too: first ask whether to log a service or mileage. */
   pick?: boolean;
 };
+const HomeServer = isApp
+  ? lazy(() =>
+      import("./local/PhoneSettings").then((x) => ({ default: x.HomeServer })),
+    )
+  : null;
+const phonePage = "max-md:px-4 max-md:pt-[calc(16px+var(--safe-top))]";
 export default function App() {
   const qc = useQueryClient(),
     location = useLocation(),
@@ -117,6 +146,12 @@ export default function App() {
     );
     return () => void listening.then((x) => x?.remove());
   }, []);
+  useEffect(() => {
+    if (!isApp) return;
+    void import("./local/back").then((x) =>
+      x.handleBack((path) => navigate(path, { replace: true })),
+    );
+  }, [navigate]);
   const session = useQuery({
       queryKey: ["session"],
       queryFn: () => request<{ email: string }>("/auth/session"),
@@ -207,16 +242,33 @@ export default function App() {
     },
     onError: (e) => toast.error(e.message),
   });
-  if (session.isPending) return <Loading />;
+  const saveBike = async (b: Motorcycle, changed: FieldValues) => {
+    await request("/motorcycles/" + b.id, "PUT", {
+      ...bikeValues(b),
+      ...changed,
+    });
+    await qc.invalidateQueries();
+  };
+  if (session.isPending)
+    return phone ? (
+      <main className={phonePage}>
+        <PhoneHeader title="Moto Mate" />
+        <PhoneLoading card="h-72" />
+      </main>
+    ) : (
+      <Loading />
+    );
   if (!authed)
     return (
-      <main className="mx-auto max-w-lg p-6">
+      <main className={"mx-auto max-w-lg p-6 " + phonePage}>
         <h1 className="mb-4 flex items-center gap-2">
           <Wrench />
           Moto Mate
         </h1>
         <p className="mb-4">
-          Check that the local backend is running and its owner is configured.
+          {isApp
+            ? "Your records could not be opened."
+            : "Check that the local backend is running and its owner is configured."}
         </p>
         <ErrorState
           error={
@@ -230,7 +282,9 @@ export default function App() {
       </main>
     );
   const bike = bs.find((b) => b.id === bikeId),
-    page = parts[1] || "dashboard";
+    page = parts[1] || "dashboard",
+    serverPage = isApp && parts[2] === "server",
+    toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
   const header = (title: string, action?: ReactNode) => (
     <header className="mb-4 flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-3">
       <div className="flex flex-wrap items-baseline gap-x-4">
@@ -281,12 +335,18 @@ export default function App() {
   const bikeMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" aria-label="Bike actions">
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Bike actions"
+          className="max-md:border-0 max-md:bg-raised"
+        >
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => open({ kind: "bike", bike: bikeId })}>
+          <Pencil className="md:hidden" />
           Edit bike
         </DropdownMenuItem>
         <div>
@@ -401,17 +461,27 @@ export default function App() {
           collapsed={collapsed}
           onCollapse={() => collapse(!collapsed)}
           theme={theme}
-          onTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+          onTheme={toggleTheme}
           bikes={bs}
           open={open}
         />
         {/* Keeps scrolled content from showing behind the status bar. */}
-        <div className="fixed inset-x-0 top-0 z-10 h-[var(--safe-area-inset-top,env(safe-area-inset-top))] bg-background md:hidden" />
-        <main className="min-w-0 px-6 pb-[calc(184px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2 max-md:px-4 max-md:pt-[calc(16px+var(--safe-area-inset-top,env(safe-area-inset-top)))] md:pb-6 lg:px-7">
+        <div className="fixed inset-x-0 top-0 z-10 h-[var(--safe-top)] bg-background md:hidden" />
+        <main className={
+            "min-w-0 px-6 pt-2 md:pb-6 lg:px-7 " +
+            phonePage +
+            // Clears the tab bar, and the Log button where there is one.
+            (page === "settings" || (page === "bikes" && !bikeId)
+              ? " max-md:pb-[calc(112px+var(--safe-bottom))]"
+              : " max-md:pb-[calc(184px+var(--safe-bottom))]")
+          }>
           {phone && page === "dashboard" ? (
             <>
               {dashboard.isPending || bikes.isPending ? (
-                <Loading />
+                <>
+                  <PhoneHeader title="Moto Mate" />
+                  <PhoneLoading card="h-72" />
+                </>
               ) : dashboard.error || bikes.error ? (
                 <>
                   <PhoneHeader title="Moto Mate" />
@@ -446,9 +516,9 @@ export default function App() {
             </>
           ) : phone && page === "bikes" && !bikeId ? (
             <>
-              <PhoneHeader title="Garage">{add}</PhoneHeader>
+              <PhoneHeader title="Garage">{bs.length > 0 && add}</PhoneHeader>
               {bikes.isPending ? (
-                <Loading />
+                <PhoneLoading card="h-64" />
               ) : bikes.error ? (
                 <ErrorState error={bikes.error} retry={() => bikes.refetch()} />
               ) : bs.length ? (
@@ -459,7 +529,11 @@ export default function App() {
                   onMileage={(bike) => open({ kind: "mileage", bike })}
                 />
               ) : (
-                <Empty>No bikes yet.</Empty>
+                <div className="rounded-4xl bg-card p-4">
+                  <Empty icon={Bike} action={add}>
+                    No bikes yet. Add one to start its maintenance schedule.
+                  </Empty>
+                </div>
               )}
             </>
           ) : phone && page === "bikes" ? (
@@ -468,18 +542,18 @@ export default function App() {
                 back="/bikes"
                 title={bike?.name || "Bike detail"}
                 detail={[
-                  bike?.year,
-                  bike?.make,
-                  bike?.model,
+                  [bike?.year, bike?.make, bike?.model]
+                    .filter(Boolean)
+                    .join(" "),
                   bike?.licensePlate,
                 ]
                   .filter(Boolean)
-                  .join(" ")}
+                  .join(" · ")}
               >
-                {bikeMenu}
+                {bike && bikeMenu}
               </PhoneHeader>
               {detail.isPending ? (
-                <Loading />
+                <PhoneLoading card="h-36" />
               ) : detail.error ? (
                 <ErrorState
                   error={detail.error}
@@ -487,6 +561,7 @@ export default function App() {
                 />
               ) : (
                 <PhoneBike
+                  onEdit={(changed) => saveBike(detail.data, changed)}
                   bike={detail.data}
                   items={items}
                   logs={logs}
@@ -498,12 +573,18 @@ export default function App() {
                   scheduleMenu={scheduleMenu}
                 />
               )}
-              {logFab}
+              {bike && logFab}
             </>
           ) : phone && page === "history" ? (
             <>
               <PhoneHeader title="History" />
               <PhoneHistory
+                clear={() => {
+                  setFilter("");
+                  setTask("");
+                  setFrom("");
+                  setTo("");
+                }}
                 bikes={bs}
                 logs={logs}
                 visits={
@@ -513,7 +594,7 @@ export default function App() {
                       retry={() => history.refetch()}
                     />
                   ) : (
-                    found || <Loading />
+                    found || <PhoneLoading />
                   )
                 }
                 filter={filter}
@@ -935,35 +1016,53 @@ export default function App() {
           ) : page === "settings" ? (
             <>
               {phone ? (
-                <PhoneHeader title="Settings">
-                  <Button
-                    variant="secondary"
-                    className="h-12 bg-raised px-4"
-                    onClick={() =>
-                      setTheme(theme === "dark" ? "light" : "dark")
-                    }
-                  >
-                    {theme === "dark" ? <Sun /> : <Moon />}
-                    {theme === "dark" ? "Light mode" : "Dark mode"}
-                  </Button>
-                </PhoneHeader>
+                <PhoneHeader
+                  title={serverPage ? "Home server" : "Settings"}
+                  back={serverPage ? "/settings" : undefined}
+                />
+              ) : serverPage ? (
+                header(
+                  "Home server",
+                  <Button asChild variant="outline">
+                    <Link to="/settings">
+                      <ArrowLeft />
+                      Settings
+                    </Link>
+                  </Button>,
+                )
               ) : (
                 header("Settings")
               )}
-              {profile.isPending ? (
-                <Loading />
+              {serverPage ? (
+                HomeServer && (
+                  <Suspense fallback={<PhoneLoading />}>
+                    <HomeServer />
+                  </Suspense>
+                )
+              ) : profile.isPending ? (
+                <PhoneLoading />
               ) : profile.error ? (
                 <ErrorState
                   error={profile.error}
                   retry={() => profile.refetch()}
                 />
               ) : (
-                profile.data && <Preferences profile={profile.data} />
+                profile.data && (
+                  <Preferences
+                    profile={profile.data}
+                    theme={theme}
+                    onTheme={toggleTheme}
+                  />
+                )
               )}
             </>
           ) : (
             <>
-              {header("Page not found")}
+              {phone ? (
+                <PhoneHeader title="Page not found" />
+              ) : (
+                header("Page not found")
+              )}
               <Button asChild>
                 <Link to="/dashboard">Back to Dashboard</Link>
               </Button>
@@ -989,49 +1088,51 @@ export default function App() {
             }
             close={close}
           >
-            {editor?.pick ? (
-              <div className="grid gap-2">
-                {bs.some((b) => b.id === editor.bike) && (
-                  <p>For {bs.find((b) => b.id === editor.bike)!.name}</p>
-                )}
-                <Button
-                  className="h-14"
-                  onClick={() => open({ ...editor, pick: false })}
-                >
-                  <Wrench />
-                  Log service
-                </Button>
-                <Button
-                  variant="outline"
-                  className="h-14"
-                  onClick={() =>
-                    open({ ...editor, kind: "mileage", pick: false })
-                  }
-                >
-                  <Gauge />
-                  Update mileage
-                </Button>
-              </div>
-            ) : editor?.choose && !bs.some((b) => b.id === editor.bike) ? (
-              bikes.error ? (
-                <ErrorState error={bikes.error} retry={() => bikes.refetch()} />
-              ) : bikes.isPending ? (
-                <Loading />
+            {(close) =>
+              editor?.pick ? (
+                <div className="grid gap-2">
+                  {bs.some((b) => b.id === editor.bike) && (
+                    <p>For {bs.find((b) => b.id === editor.bike)!.name}</p>
+                  )}
+                  <Button
+                    className="h-14"
+                    onClick={() => open({ ...editor, pick: false })}
+                  >
+                    <Wrench />
+                    Log service
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-14"
+                    onClick={() =>
+                      open({ ...editor, kind: "mileage", pick: false })
+                    }
+                  >
+                    <Gauge />
+                    Update mileage
+                  </Button>
+                </div>
+              ) : editor?.choose && !bs.some((b) => b.id === editor.bike) ? (
+                bikes.error ? (
+                  <ErrorState error={bikes.error} retry={() => bikes.refetch()} />
+                ) : bikes.isPending ? (
+                  <Loading />
+                ) : (
+                  <BikeChoice
+                    bikes={bs}
+                    choose={(bike) => open({ ...editor, bike })}
+                    add={add}
+                  />
+                )
               ) : (
-                <BikeChoice
+                <EditorForm
+                  key={editor?.choose ? editor.kind + editor.bike : undefined}
+                  editor={(editor || routeEditor)!}
                   bikes={bs}
-                  choose={(bike) => open({ ...editor, bike })}
-                  add={add}
+                  close={close}
                 />
               )
-            ) : (
-              <EditorForm
-                key={editor?.choose ? editor.kind + editor.bike : undefined}
-                editor={(editor || routeEditor)!}
-                bikes={bs}
-                close={close}
-              />
-            )}
+            }
           </Overlay>
         )}
       </div>
@@ -1163,16 +1264,7 @@ function EditorForm({
     if (editor.kind === "bike") {
       path = "/motorcycles" + (b ? "/" + b.id : "");
       method = b ? "PUT" : "POST";
-      body = {
-        name: str("name"),
-        make: str("make"),
-        model: str("model"),
-        year: str("year") ? num("year") : undefined,
-        currentMileage: b ? undefined : num("currentMileage"),
-        licensePlate: str("licensePlate"),
-        vin: str("vin"),
-        notes: str("notes"),
-      };
+      body = readFields(bikeForm, f);
     }
     if (editor.kind === "mileage") {
       const current = bikes.find((b) => b.id === bikeId)?.currentMileage;
@@ -1190,13 +1282,7 @@ function EditorForm({
     }
     if (editor.kind === "log") {
       path = "/motorcycles/" + bikeId + "/logs";
-      body = {
-        scheduleId: str("scheduleId"),
-        dateOfService: str("dateOfService"),
-        mileageAtService: num("mileageAtService"),
-        cost: str("cost") ? num("cost") : undefined,
-        notes: str("notes"),
-      };
+      body = { scheduleId: str("scheduleId"), ...readFields(logFields, f) };
     }
     if (editor.kind === "schedule") {
       path = "/motorcycles/" + bikeId + "/schedules" + (s ? "/" + s.id : "");
@@ -1212,27 +1298,8 @@ function EditorForm({
     }
     mutation.mutate({ path, method, body });
   }
-  const field = (
-    name: string,
-    label: string,
-    kind = "text",
-    value?: string | number,
-    required = false,
-    min?: number,
-    max?: number,
-  ) => (
-    <Label key={name}>
-      {label}
-      <Input
-        name={name}
-        type={kind}
-        defaultValue={value}
-        required={required}
-        min={min}
-        max={max}
-        step={name === "cost" ? "0.01" : undefined}
-      />
-    </Label>
+  const bikeForm = bikeFields.flatMap((f) =>
+    !b && f.name === "year" ? [f, newBikeOdometer] : [f],
   );
   return (
     <>
@@ -1240,7 +1307,8 @@ function EditorForm({
         open={!!correction}
         onOpenChange={(v) => !v && setCorrection(null)}
         title="Lower odometer reading?"
-        description="This reading is lower than the current odometer. Confirm this correction. Service baselines will stay unchanged."
+        description="This is less than the current reading. Past services stay as they are."
+        action="Save lower reading"
         pending={mutation.isPending}
         error={mutation.error}
         onConfirm={() => correction && mutation.mutate(correction)}
@@ -1267,40 +1335,25 @@ function EditorForm({
         )}
         {editor.kind === "bike" && (
           <>
-            {field("name", "Nickname", "text", b?.name, true)}
-            <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-              {field("make", "Make", "text", b?.make)}
-              {field("model", "Model", "text", b?.model)}
-              {field("year", "Year", "number", b?.year, false, 1900, 2100)}
-              {!b &&
-                field(
-                  "currentMileage",
-                  "Odometer (km)",
-                  "number",
-                  undefined,
-                  true,
-                  0,
-                )}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+              {bikeForm.map((f) => (
+                <FieldInput
+                  key={f.name}
+                  field={f}
+                  value={b && bikeValues(b)[f.name]}
+                />
+              ))}
             </div>
-            {field("licensePlate", "Plate", "text", b?.licensePlate || "")}
-            {field("vin", "VIN", "text", b?.vin || "")}
-            {field("notes", "Notes", "text", b?.notes || "")}
-            <p>
-              New bikes receive the backend’s default maintenance templates.
-            </p>
+            {!b && <p>New bikes start with a standard maintenance schedule.</p>}
           </>
         )}
         {editor.kind === "mileage" && (
           <>
-            {field(
-              "mileage",
-              "Odometer (km)",
-              "number",
-              bikes.find((b) => b.id === bikeId)?.currentMileage,
-              true,
-              0,
-            )}
-            <p>Mileage changes remaining distance, not service baselines.</p>
+            <FieldInput
+              field={{ ...newBikeOdometer, name: "mileage" }}
+              value={bikes.find((b) => b.id === bikeId)?.currentMileage}
+            />
+            <p>Updates the distance left on each task.</p>
           </>
         )}
         {editor.kind === "log" && (
@@ -1332,26 +1385,14 @@ function EditorForm({
               </Label>
             )}
             <div className="grid gap-4 md:grid-cols-2">
-              {" "}
-              {field("dateOfService", "Service date", "date", today(), true)}
-              {field(
-                "mileageAtService",
-                "Odometer at service (km)",
-                "number",
-                undefined,
-                true,
-                0,
-              )}
-              {field(
-                "cost",
-                "Cost (PHP, optional)",
-                "number",
-                undefined,
-                false,
-                0,
-              )}
-              {field("notes", "Notes (optional)")}
-            </div>{" "}
+              {logFields.map((f) => (
+                <FieldInput
+                  key={f.name}
+                  field={f}
+                  value={f.type === "date" ? today() : undefined}
+                />
+              ))}
+            </div>
             <p>
               Logging resets this task’s next due target. It does not change the
               bike’s odometer.
@@ -1395,60 +1436,47 @@ function EditorForm({
                 value={type}
                 onChange={(e) => setType(e.target.value as typeof type)}
               >
-                <option>MILEAGE</option>
-                <option>DATE</option>
-                <option>BOTH</option>
+                <option value="MILEAGE">Distance</option>
+                <option value="DATE">Time</option>
+                <option value="BOTH">
+                  Distance or time, whichever is first
+                </option>
               </FormSelect>
             </Label>
             {type !== "DATE" &&
-              field(
-                "intervalMileage",
-                "Every (km)",
-                "number",
-                s?.intervalMileage || undefined,
-                true,
-                1,
-              )}
+              <FieldInput
+                field={intervalFields.km}
+                value={s?.intervalMileage}
+              />}
             {type !== "MILEAGE" &&
-              field(
-                "intervalDays",
-                "Every (days)",
-                "number",
-                s?.intervalDays || undefined,
-                true,
-                1,
-              )}
+              <FieldInput
+                field={intervalFields.days}
+                value={s?.intervalDays}
+              />}
             {s && (
-              <Label>
-                <Input
-                  type="checkbox"
-                  name="isActive"
-                  defaultChecked={s.isActive}
-                />{" "}
+              <Label className="flex min-h-12 items-center justify-between">
                 Active schedule
+                <Switch name="isActive" defaultChecked={s.isActive} />
               </Label>
             )}
-            <p>
-              Defaults are editable suggestions, not manufacturer
-              recommendations.
-            </p>
+            <p>Check your manual for the interval your bike needs.</p>
           </>
         )}
         {mutation.error && (
-          <div role="alert">
-            <p>{mutation.error.message}</p>
-            <Button
-              type="button"
-              onClick={() =>
-                mutation.variables && mutation.mutate(mutation.variables)
-              }
-            >
-              Retry
-            </Button>
-          </div>
+          <ErrorState
+            error={mutation.error}
+            retry={() =>
+              mutation.variables && mutation.mutate(mutation.variables)
+            }
+          />
         )}
         <footer>
-          <Button variant="outline" type="button" onClick={close}>
+          <Button
+            variant="outline"
+            type="button"
+            className="max-md:hidden"
+            onClick={close}
+          >
             Cancel
           </Button>
           <Button disabled={mutation.isPending}>
@@ -1477,7 +1505,8 @@ function DeleteRecord({
 }) {
   const [confirm, setConfirm] = useState(false),
     qc = useQueryClient(),
-    navigate = useNavigate();
+    navigate = useNavigate(),
+    remove = path.includes("schedules") ? "Remove schedule" : "Remove bike";
   const m = useMutation({
     mutationFn: () => request(path, "DELETE"),
     onSuccess: () => {
@@ -1498,7 +1527,8 @@ function DeleteRecord({
             setConfirm(true);
           }}
         >
-          Remove {path.includes("schedules") ? "schedule" : "bike"}
+          <Trash2 className="text-destructive md:hidden" />
+          {remove}
         </DropdownMenuItem>
       ) : (
         <Button
@@ -1508,15 +1538,15 @@ function DeleteRecord({
           className="text-destructive"
           onClick={() => setConfirm(true)}
         >
-          Remove {path.includes("schedules") ? "schedule" : "bike"}
+          {remove}
         </Button>
       )}
       <Confirm
         open={confirm}
         onOpenChange={setConfirm}
-        title={
-          "Remove " + (path.includes("schedules") ? "schedule" : "bike") + "?"
-        }
+        title={remove + "?"}
+        action={remove}
+        destructive
         description="Completed service history is kept. This record will be removed from active views."
         pending={m.isPending}
         error={m.error}
@@ -1551,9 +1581,17 @@ function ScheduleMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem disabled={pending} onSelect={onPause}>
+          {s.isActive ? (
+            <Pause className="md:hidden" />
+          ) : (
+            <Play className="md:hidden" />
+          )}
           {s.isActive ? "Pause" : "Resume"}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onEdit}>Edit schedule</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onEdit}>
+          <Pencil className="md:hidden" />
+          Edit schedule
+        </DropdownMenuItem>
         <DeleteRecord
           menu
           path={"/motorcycles/" + s.motorcycleId + "/schedules/" + s.id}
