@@ -29,17 +29,24 @@ export function Preferences({ profile }: { profile: UserProfile }) {
         </Suspense>
       )}
       <Panel title="Display preferences">
-        <div className="grid gap-4">
+        <div className="grid gap-4 max-md:gap-2">
           {[
             ["Units", "Kilometres (km)"],
             [
               "Digest time (read-only)",
-              profile.reminderDigestTime || "Not recorded",
+              profile.reminderDigestTime?.slice(0, 5) || "Not recorded",
             ],
           ].map(([label, value]) => (
-            <Label key={label} className="grid gap-2">
+            <Label
+              key={label}
+              className="grid gap-2 max-md:grid-cols-[1fr_auto] max-md:items-center"
+            >
               {label}
-              <Input readOnly value={value} />
+              <Input
+                readOnly
+                value={value}
+                className="max-md:field-sizing-content max-md:border-0 max-md:bg-transparent max-md:px-0 max-md:dark:bg-transparent max-md:text-right max-md:text-muted-foreground"
+              />
             </Label>
           ))}
         </div>

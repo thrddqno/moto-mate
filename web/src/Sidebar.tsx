@@ -33,49 +33,49 @@ export function Sidebar({
   onTheme: () => void;
 } & Pick<ComponentProps<typeof PaletteButton>, "bikes" | "open">) {
   return (
-    <aside className="sticky top-0 z-20 flex h-dvh flex-col border-r bg-card px-3 py-6 max-md:h-auto max-md:flex-row max-md:items-center max-md:justify-between max-md:pb-3 max-md:pt-[max(12px,var(--safe-area-inset-top,env(safe-area-inset-top)))]">
+    <aside className="sticky top-0 z-20 flex h-dvh flex-col border-r bg-card px-3 py-6 max-md:contents">
       <Link
         to="/dashboard"
-        className="mb-7 flex items-center gap-3 px-2 font-semibold max-md:mb-0"
+        className="mb-7 flex items-center gap-3 px-2 font-semibold max-md:hidden"
       >
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <Wrench className="size-5" />
         </span>
         <span className={collapsed ? "md:hidden" : "leading-tight"}>
           Moto
-          <br className="max-md:hidden" /> Mate
+          <br /> Mate
         </span>
       </Link>
-      <nav className="grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:flex max-md:justify-around max-md:border-t max-md:bg-card max-md:pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))]">
+      <nav className="grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-20 max-md:flex max-md:bg-card max-md:px-2 max-md:pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))]">
         {destinations.map(([to, label, Icon]) => (
           <NavLink
             key={to}
             to={to}
             title={collapsed ? label : undefined}
             className={({ isActive }) =>
-              "flex min-h-11 items-center gap-3 rounded-lg border-l-2 px-3 text-sm font-medium max-md:flex-col max-md:gap-0 max-md:py-2 max-md:text-xs " +
+              "group flex min-h-11 items-center gap-3 text-sm font-medium max-md:flex-1 max-md:flex-col max-md:gap-1 max-md:py-3 md:rounded-lg md:border-l-2 md:px-3 " +
               (isActive
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-transparent text-muted-foreground hover:bg-muted")
+                ? "text-primary md:border-primary md:bg-primary/10"
+                : "text-muted-foreground md:border-transparent md:hover:bg-muted")
             }
           >
-            <Icon className="size-[18px]" />
+            <span className="press max-md:flex max-md:h-8 max-md:w-14 max-md:items-center max-md:justify-center max-md:rounded-full max-md:group-aria-[current=page]:w-16 max-md:group-aria-[current=page]:bg-brand max-md:group-aria-[current=page]:text-brand-foreground">
+              <Icon className="size-[18px] max-md:size-5" />
+            </span>
             <span className={collapsed ? "md:hidden" : ""}>{label}</span>
           </NavLink>
         ))}
       </nav>
-      <div className="mt-auto space-y-1 max-md:mt-0">
-        <Separator className="mb-3 max-md:hidden" />
-        <div className="max-md:hidden">
-          <PaletteButton bikes={bikes} open={open} collapsed={collapsed} />
-        </div>
+      <div className="mt-auto space-y-1 max-md:hidden">
+        <Separator className="mb-3" />
+        <PaletteButton bikes={bikes} open={open} collapsed={collapsed} />
         <Button
           variant="ghost"
           size={collapsed ? "icon" : "default"}
           className={
             collapsed
               ? ""
-              : "w-full justify-start gap-3 px-3 text-muted-foreground max-md:w-11 max-md:px-0 max-md:justify-center"
+              : "w-full justify-start gap-3 px-3 text-muted-foreground"
           }
           aria-label={
             theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
@@ -88,19 +88,16 @@ export function Sidebar({
             <Moon className="size-4" />
           )}
           {!collapsed && (
-            <span className="max-md:hidden">
-              {theme === "dark" ? "Light mode" : "Dark mode"}
-            </span>
+            <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
           )}
         </Button>
         <Button
           variant="ghost"
           size={collapsed ? "icon" : "default"}
           className={
-            "max-md:hidden " +
-            (collapsed
+            collapsed
               ? ""
-              : "w-full justify-start gap-3 px-3 text-muted-foreground")
+              : "w-full justify-start gap-3 px-3 text-muted-foreground"
           }
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={onCollapse}

@@ -69,6 +69,8 @@ If the phone cannot connect, check the computer's firewall for port 4174. Reserv
 
 The app syncs when opened, after each change and when the network returns. While closed, it sends waiting changes about every 15 minutes on Wi-Fi; Android may delay this. Changes made on the PC arrive when the app is next opened.
 
+The home screen widget shows what a bike needs next and opens the app to log a service or mileage. Choose its bike, or have it ask, when adding it; long-press it and open its settings to change that.
+
 Service logs from both sides are always kept. When the same bike or schedule was edited on both, the newer edit wins. Changes the server refuses are listed in the app's Settings.
 
 Sync uses plain HTTP, so use it only on a network you trust.

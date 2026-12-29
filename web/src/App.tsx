@@ -17,6 +17,8 @@ import {
   Wrench,
   Search,
   MoreHorizontal,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { isApp, request, all } from "./api";
 import {
@@ -53,6 +55,15 @@ import {
   BikeOdometer,
 } from "./visuals";
 import { remainder } from "./display";
+import { usePhone } from "./use-phone";
+import {
+  LogFab,
+  PhoneBike,
+  PhoneDashboard,
+  PhoneGarage,
+  PhoneHeader,
+  PhoneHistory,
+} from "./phone";
 
 import { number, date, today } from "./format";
 import type {
@@ -71,11 +82,16 @@ type Editor = {
   bike?: string;
   schedule?: Schedule;
   item?: DashboardItem;
+  /** From the home screen widget: ask for the bike unless it is known. */
+  choose?: boolean;
+  /** From the widget too: first ask whether to log a service or mileage. */
+  pick?: boolean;
 };
 export default function App() {
   const qc = useQueryClient(),
     location = useLocation(),
-    navigate = useNavigate();
+    navigate = useNavigate(),
+    phone = usePhone();
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "dark"),
     [collapsed, collapse] = useState(false),
     [editor, setEditor] = useState<Editor | null>(null);
@@ -86,12 +102,21 @@ export default function App() {
   }, [theme]);
   useEffect(() => {
     if (
-      ["/sign-in", "/sign-up", "/welcome", "/profile-setup"].includes(
+      ["/", "/sign-in", "/sign-up", "/welcome", "/profile-setup"].includes(
         location.pathname,
       )
     )
       navigate("/dashboard", { replace: true });
   }, [location.pathname, navigate]);
+  useEffect(() => {
+    if (!isApp) return;
+    const listening = import("./local/widget").then((x) =>
+      x.onWidgetTap(({ bike }) =>
+        setEditor({ kind: "log", bike, choose: true, pick: true }),
+      ),
+    );
+    return () => void listening.then((x) => x?.remove());
+  }, []);
   const session = useQuery({
       queryKey: ["session"],
       queryFn: () => request<{ email: string }>("/auth/session"),
@@ -253,6 +278,63 @@ export default function App() {
       </Button>
     </div>
   );
+  const bikeMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="icon" aria-label="Bike actions">
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => open({ kind: "bike", bike: bikeId })}>
+          Edit bike
+        </DropdownMenuItem>
+        <div>
+          <DeleteRecord
+            menu
+            path={"/motorcycles/" + bikeId}
+            close={() => navigate("/bikes")}
+          />
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const scheduleMenu = (s: Schedule) => (
+    <ScheduleMenu
+      schedule={s}
+      pending={pause.isPending}
+      onPause={() => pause.mutate(s)}
+      onEdit={() => open({ kind: "schedule", bike: bikeId, schedule: s })}
+    />
+  );
+  /** The phone's Log button asks what to log, like the home screen widget. */
+  const logFab = bs.length > 0 && (
+    <LogFab
+      onClick={() =>
+        open({
+          kind: "log",
+          bike: bikeId || filter || undefined,
+          choose: true,
+          pick: true,
+        })
+      }
+    />
+  );
+  const found = history.data?.pages
+    .flatMap((p) => p.content)
+    .filter(
+      (l) =>
+        (!from || l.dateOfService >= from) && (!to || l.dateOfService <= to),
+    );
+  const loadMore = history.hasNextPage && (
+    <Button
+      variant="outline"
+      disabled={history.isFetchingNextPage}
+      onClick={() => history.fetchNextPage()}
+    >
+      Load more
+    </Button>
+  );
   const filtered = items.filter(
     (i) =>
       (!filter || i.motorcycleId === filter) &&
@@ -323,8 +405,130 @@ export default function App() {
           bikes={bs}
           open={open}
         />
-        <main className="min-w-0 px-6 pb-[calc(80px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2 max-md:px-3 md:pb-6 lg:px-7">
-          {page === "dashboard" ? (
+        {/* Keeps scrolled content from showing behind the status bar. */}
+        <div className="fixed inset-x-0 top-0 z-10 h-[var(--safe-area-inset-top,env(safe-area-inset-top))] bg-background md:hidden" />
+        <main className="min-w-0 px-6 pb-[calc(184px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2 max-md:px-4 max-md:pt-[calc(16px+var(--safe-area-inset-top,env(safe-area-inset-top)))] md:pb-6 lg:px-7">
+          {phone && page === "dashboard" ? (
+            <>
+              {dashboard.isPending || bikes.isPending ? (
+                <Loading />
+              ) : dashboard.error || bikes.error ? (
+                <>
+                  <PhoneHeader title="Moto Mate" />
+                  <ErrorState
+                    error={(dashboard.error || bikes.error)!}
+                    retry={() => {
+                      dashboard.refetch();
+                      bikes.refetch();
+                    }}
+                  />
+                </>
+              ) : (
+                <PhoneDashboard
+                  bikes={bs}
+                  items={items}
+                  logs={logs}
+                  filter={filter}
+                  onFilter={setFilter}
+                  onLog={(i) =>
+                    open({ kind: "log", bike: i.motorcycleId, item: i })
+                  }
+                  onMileage={(bike) =>
+                    open({ kind: "mileage", bike, choose: true })
+                  }
+                  onAddSchedule={() =>
+                    open({ kind: "schedule", bike: activeBike?.id })
+                  }
+                  addBike={add}
+                />
+              )}
+              {logFab}
+            </>
+          ) : phone && page === "bikes" && !bikeId ? (
+            <>
+              <PhoneHeader title="Garage">{add}</PhoneHeader>
+              {bikes.isPending ? (
+                <Loading />
+              ) : bikes.error ? (
+                <ErrorState error={bikes.error} retry={() => bikes.refetch()} />
+              ) : bs.length ? (
+                <PhoneGarage
+                  bikes={bs}
+                  items={items}
+                  logs={logs}
+                  onMileage={(bike) => open({ kind: "mileage", bike })}
+                />
+              ) : (
+                <Empty>No bikes yet.</Empty>
+              )}
+            </>
+          ) : phone && page === "bikes" ? (
+            <>
+              <PhoneHeader
+                back="/bikes"
+                title={bike?.name || "Bike detail"}
+                detail={[
+                  bike?.year,
+                  bike?.make,
+                  bike?.model,
+                  bike?.licensePlate,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                {bikeMenu}
+              </PhoneHeader>
+              {detail.isPending ? (
+                <Loading />
+              ) : detail.error ? (
+                <ErrorState
+                  error={detail.error}
+                  retry={() => detail.refetch()}
+                />
+              ) : (
+                <PhoneBike
+                  bike={detail.data}
+                  items={items}
+                  logs={logs}
+                  onLog={(schedule) =>
+                    open({ kind: "log", bike: bikeId, schedule })
+                  }
+                  onMileage={() => open({ kind: "mileage", bike: bikeId })}
+                  onAddSchedule={() => open({ kind: "schedule", bike: bikeId })}
+                  scheduleMenu={scheduleMenu}
+                />
+              )}
+              {logFab}
+            </>
+          ) : phone && page === "history" ? (
+            <>
+              <PhoneHeader title="History" />
+              <PhoneHistory
+                bikes={bs}
+                logs={logs}
+                visits={
+                  history.error ? (
+                    <ErrorState
+                      error={history.error}
+                      retry={() => history.refetch()}
+                    />
+                  ) : (
+                    found || <Loading />
+                  )
+                }
+                filter={filter}
+                onFilter={setFilter}
+                task={task}
+                onTask={setTask}
+                from={from}
+                onFrom={setFrom}
+                to={to}
+                onTo={setTo}
+              />
+              <div className="mt-4 flex justify-center">{loadMore}</div>
+              {logFab}
+            </>
+          ) : page === "dashboard" ? (
             <>
               {header("Dashboard", quick)}
               <div className="mb-4 grid grid-cols-4 gap-3 max-sm:grid-cols-2">
@@ -526,31 +730,7 @@ export default function App() {
                   bike?.name || "Bike detail",
                   <div className="flex items-center gap-2">
                     {quick}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          aria-label="Bike actions"
-                        >
-                          <MoreHorizontal />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onSelect={() => open({ kind: "bike", bike: bikeId })}
-                        >
-                          Edit bike
-                        </DropdownMenuItem>
-                        <div>
-                          <DeleteRecord
-                            menu
-                            path={"/motorcycles/" + bikeId}
-                            close={() => navigate("/bikes")}
-                          />
-                        </div>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    {bikeMenu}
                   </div>,
                 )}
                 {detail.isPending ? (
@@ -624,18 +804,7 @@ export default function App() {
                                     )}
                                   </div>
                                 )}
-                                <ScheduleMenu
-                                  schedule={s}
-                                  pending={pause.isPending}
-                                  onPause={() => pause.mutate(s)}
-                                  onEdit={() =>
-                                    open({
-                                      kind: "schedule",
-                                      bike: bikeId,
-                                      schedule: s,
-                                    })
-                                  }
-                                />
+                                {scheduleMenu(s)}
                               </div>
                             );
                           })}
@@ -752,37 +921,35 @@ export default function App() {
                     retry={() => history.refetch()}
                   />
                 ) : (
-                  <HistoryTable
-                    logs={history.data.pages
-                      .flatMap((p) => p.content)
-                      .filter(
-                        (l) =>
-                          (!from || l.dateOfService >= from) &&
-                          (!to || l.dateOfService <= to),
-                      )}
-                    bikes={bs}
-                  />
+                  <HistoryTable logs={found!} bikes={bs} />
                 )}
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="text-xs">
                     Date range filters loaded records. Records cannot be edited
                     or deleted.
                   </p>
-                  {history.hasNextPage && (
-                    <Button
-                      variant="outline"
-                      disabled={history.isFetchingNextPage}
-                      onClick={() => history.fetchNextPage()}
-                    >
-                      Load more
-                    </Button>
-                  )}
+                  {loadMore}
                 </div>
               </Panel>
             </>
           ) : page === "settings" ? (
             <>
-              {header("Settings")}
+              {phone ? (
+                <PhoneHeader title="Settings">
+                  <Button
+                    variant="secondary"
+                    className="h-12 bg-raised px-4"
+                    onClick={() =>
+                      setTheme(theme === "dark" ? "light" : "dark")
+                    }
+                  >
+                    {theme === "dark" ? <Sun /> : <Moon />}
+                    {theme === "dark" ? "Light mode" : "Dark mode"}
+                  </Button>
+                </PhoneHeader>
+              ) : (
+                header("Settings")
+              )}
               {profile.isPending ? (
                 <Loading />
               ) : profile.error ? (
@@ -811,24 +978,98 @@ export default function App() {
               (editor || routeEditor)!.kind === "schedule"
             }
             title={
-              {
-                bike: "Bike details",
-                schedule: "Maintenance schedule",
-                log: "Log service",
-                mileage: "Update mileage",
-              }[(editor || routeEditor)!.kind]
+              editor?.pick
+                ? "What do you want to log?"
+                : {
+                    bike: "Bike details",
+                    schedule: "Maintenance schedule",
+                    log: "Log service",
+                    mileage: "Update mileage",
+                  }[(editor || routeEditor)!.kind]
             }
             close={close}
           >
-            <EditorForm
-              editor={(editor || routeEditor)!}
-              bikes={bs}
-              close={close}
-            />
+            {editor?.pick ? (
+              <div className="grid gap-2">
+                {bs.some((b) => b.id === editor.bike) && (
+                  <p>For {bs.find((b) => b.id === editor.bike)!.name}</p>
+                )}
+                <Button
+                  className="h-14"
+                  onClick={() => open({ ...editor, pick: false })}
+                >
+                  <Wrench />
+                  Log service
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-14"
+                  onClick={() =>
+                    open({ ...editor, kind: "mileage", pick: false })
+                  }
+                >
+                  <Gauge />
+                  Update mileage
+                </Button>
+              </div>
+            ) : editor?.choose && !bs.some((b) => b.id === editor.bike) ? (
+              bikes.error ? (
+                <ErrorState error={bikes.error} retry={() => bikes.refetch()} />
+              ) : bikes.isPending ? (
+                <Loading />
+              ) : (
+                <BikeChoice
+                  bikes={bs}
+                  choose={(bike) => open({ ...editor, bike })}
+                  add={add}
+                />
+              )
+            ) : (
+              <EditorForm
+                key={editor?.choose ? editor.kind + editor.bike : undefined}
+                editor={(editor || routeEditor)!}
+                bikes={bs}
+                close={close}
+              />
+            )}
           </Overlay>
         )}
       </div>
     </TooltipProvider>
+  );
+}
+function BikeChoice({
+  bikes,
+  choose,
+  add,
+}: {
+  bikes: Motorcycle[];
+  choose: (id: string) => void;
+  add: ReactNode;
+}) {
+  const only = bikes.length === 1 ? bikes[0].id : undefined;
+  useEffect(() => {
+    if (only) choose(only);
+  });
+  if (only) return null;
+  if (!bikes.length) return <Empty action={add}>No bikes yet.</Empty>;
+  return (
+    <div className="grid gap-2">
+      <p>Which bike?</p>
+      {bikes.map((b) => (
+        <Button
+          key={b.id}
+          variant="outline"
+          className="h-14 justify-between"
+          onClick={() => choose(b.id)}
+        >
+          <span className="truncate">{b.name}</span>
+          <span className="text-muted-foreground">
+            {number(b.currentMileage)} km
+          </span>
+        </Button>
+      ))}
+    </div>
   );
 }
 function worst(items: DashboardItem[]) {

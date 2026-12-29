@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { openPhoneDb } from "./db";
 import { scheduleReminders } from "./reminders";
 import { Store } from "./store";
+import { LogWidget, widgetBikes } from "./widget";
 import { syncOnce, waitingOps, type Send } from "./sync";
 
 let opened: Promise<Store> | undefined;
@@ -57,8 +58,9 @@ async function prepareForClosing(store: Store) {
       });
     else await Preferences.remove({ key: "pendingSync" });
     await scheduleReminders(store);
+    await LogWidget.setBikes({ bikes: widgetBikes(await store.state()) });
   } catch (e) {
-    console.error("Could not prepare background sync or reminders", e);
+    console.error("Could not prepare background sync, reminders or widget", e);
   }
 }
 

@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useState,
   useRef,
   Children,
   isValidElement,
@@ -9,7 +8,14 @@ import {
   type SelectHTMLAttributes,
 } from "react";
 import { Drawer } from "vaul";
-import { AlertTriangle, Clock, CheckCircle, PauseCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  Clock,
+  CheckCircle,
+  PauseCircle,
+  X,
+} from "lucide-react";
+import { usePhone } from "./use-phone";
 import {
   Dialog,
   DialogContent,
@@ -117,19 +123,11 @@ export function Overlay({
   children: ReactNode;
   side?: boolean;
 }) {
-  const [mobile, setMobile] = useState(
-    matchMedia("(max-width: 767px)").matches,
-  );
+  const mobile = usePhone();
   const focus = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const m = matchMedia("(max-width: 767px)");
-    const f = () => setMobile(m.matches);
-    m.addEventListener("change", f);
     const original = focus.current;
-    return () => {
-      m.removeEventListener("change", f);
-      original?.focus();
-    };
+    return () => original?.focus();
   }, []);
   if (mobile)
     return (
@@ -137,19 +135,21 @@ export function Overlay({
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
           {/* Scrolls inside, because the drawer pads itself with a tall filler that must not be scrollable. */}
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-24px-var(--safe-area-inset-top,env(safe-area-inset-top)))] flex-col rounded-t-xl border bg-card">
-            <div className="min-h-0 overflow-y-auto p-5 pb-[max(20px,var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-24px-var(--safe-area-inset-top,env(safe-area-inset-top)))] flex-col rounded-t-[32px] bg-card">
+            <Drawer.Handle className="mt-3 shrink-0" />
+            <div className="min-h-0 overflow-y-auto px-5 pt-3 pb-[max(20px,var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
               <div className="mb-4 flex items-center justify-between">
-                <Drawer.Title className="text-lg font-semibold">
+                <Drawer.Title className="text-2xl font-semibold">
                   {title}
                 </Drawer.Title>
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="size-12"
                   aria-label="Close"
                   onClick={close}
                 >
-                  ×
+                  <X className="size-6" />
                 </Button>
               </div>
               <Drawer.Description className="sr-only">

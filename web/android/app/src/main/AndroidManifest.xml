@@ -26,6 +26,31 @@
 
         </activity>
 
+        <receiver
+            android:name=".LogWidget"
+            android:exported="false"
+            android:process=":widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/log_widget" />
+        </receiver>
+
+        <!-- Its own task, so choosing a bike returns to the home screen and not to the app. -->
+        <activity
+            android:name=".LogWidgetSettings"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":widget"
+            android:taskAffinity=""
+            android:theme="@style/WidgetSettings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

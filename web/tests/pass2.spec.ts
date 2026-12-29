@@ -159,14 +159,16 @@ for (const theme of ["light", "dark"])
     await page.screenshot({
       path: "test-results/review/dashboard-360-" + theme + ".png",
     });
+    await expect(page.getByText("717", { exact: true })).toBeVisible();
     for (const name of ["Log service", "Update mileage"]) {
+      await page.getByRole("button", { name: "Log", exact: true }).click();
       await page
-        .getByRole("button", {
-          name: name === "Log service" ? "Log" : name,
-          exact: true,
-        })
-        .first()
+        .getByRole("dialog")
+        .getByRole("button", { name, exact: true })
         .click();
+      await expect(
+        page.getByRole("heading", { name, exact: true }),
+      ).toBeVisible();
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.waitForTimeout(400);
       await page.screenshot({
@@ -388,8 +390,14 @@ test("all charts fit their containers without horizontal scrolling", async ({ pa
   );
   for (const width of [320, 360, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/dashboard", "/bikes/" + bike.id]) {
+    const phone = width < 768;
+    for (const path of [
+      phone ? "/history" : "/dashboard",
+      "/bikes/" + bike.id,
+    ]) {
       await page.goto(base + path);
+      if (phone && path === "/history")
+        await page.getByRole("button", { name: "Trends" }).click();
       const charts = page.locator("svg[viewBox^='0 0 340']");
       await expect(charts.first()).toBeVisible();
       for (const chart of await charts.all()) {
@@ -406,7 +414,7 @@ test("all charts fit their containers without horizontal scrolling", async ({ pa
         expect(fits).toBe(true);
       }
       await charts.first().locator("xpath=ancestor::section").screenshot({
-        path: `test-results/chart-fit/${width}-${path === "/dashboard" ? "dashboard" : "bike"}.png`,
+        path: `test-results/chart-fit/${width}-${path.slice(1).split("/")[0]}.png`,
       });
     }
   }

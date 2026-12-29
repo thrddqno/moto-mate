@@ -4,4 +4,8 @@
     <string name="title_activity_main">Moto Mate</string>
     <string name="package_name">com.thrddqno.motomate</string>
     <string name="custom_url_scheme">com.thrddqno.motomate</string>
+    <string name="widget_ask">Ask which bike</string>
+    <string name="widget_description">Log a service or mileage</string>
+    <string name="widget_no_bikes">Open Moto Mate to list your bikes here</string>
+    <string name="widget_settings">Bike for this widget</string>
 </resources>
