@@ -7,7 +7,7 @@ This project was generated and iterated with OpenCode, an AI coding agent platfo
 ## Stack
 
 - Backend: Spring Boot, Java 21, Flyway, PostgreSQL, Firebase Admin Auth
-- Frontend: React, TypeScript, Vite, PWA service worker and manifest
+- Frontend: React, TypeScript, Vite, PWA manifest
 - Android: Capacitor, SQLite
 - Local infrastructure: Docker Compose with PostgreSQL, backend, and frontend services
 
