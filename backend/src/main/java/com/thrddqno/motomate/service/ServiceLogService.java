@@ -105,6 +105,11 @@ public class ServiceLogService {
 
     @Transactional
     public ServiceLogResponse createServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId) {
+        return createServiceLog(motorcycleId, request, userId, UUID.randomUUID(), Instant.now());
+    }
+
+    @Transactional
+    public ServiceLogResponse createServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId, UUID id, Instant at) {
         Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
                 .filter(m -> m.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
@@ -114,6 +119,8 @@ public class ServiceLogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
 
         ServiceLog serviceLog = ServiceLog.builder()
+                .id(id)
+                .createdAt(at)
                 .schedule(schedule)
                 .motorcycle(motorcycle)
                 .template(schedule.getTemplate())
@@ -125,12 +132,15 @@ public class ServiceLogService {
 
         ServiceLog saved = serviceLogRepository.save(serviceLog);
 
-        updateScheduleLastPerformed(schedule, request.getMileageAtService(), request.getDateOfService());
+        // The most recently entered log sets the baseline, even when an older one arrives late from the phone.
+        if (!serviceLogRepository.existsByScheduleIdAndCreatedAtAfter(schedule.getId(), at)) {
+            updateScheduleLastPerformed(schedule, request.getMileageAtService(), request.getDateOfService(), at);
+        }
 
         return toResponse(saved);
     }
 
-    private void updateScheduleLastPerformed(MaintenanceSchedule schedule, Integer mileage, LocalDate date) {
+    private void updateScheduleLastPerformed(MaintenanceSchedule schedule, Integer mileage, LocalDate date, Instant at) {
         schedule.setLastServiceMileage(mileage);
         schedule.setLastServiceDate(date);
 
@@ -148,7 +158,9 @@ public class ServiceLogService {
             }
         }
 
-        schedule.setUpdatedAt(Instant.now());
+        if (schedule.getUpdatedAt().isBefore(at)) {
+            schedule.setUpdatedAt(at);
+        }
         scheduleRepository.save(schedule);
     }
 

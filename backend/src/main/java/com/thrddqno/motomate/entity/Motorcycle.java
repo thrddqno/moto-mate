@@ -6,7 +6,6 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.SQLRestriction;
-import org.hibernate.annotations.UuidGenerator;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -20,10 +19,10 @@ import java.util.UUID;
 @SQLRestriction("deleted_at IS NULL")
 public class Motorcycle {
 
+    // Assigned here rather than generated, because records created offline arrive with an ID.
     @Id
-    @GeneratedValue
-    @UuidGenerator
-    private UUID id;
+    @Builder.Default
+    private UUID id = UUID.randomUUID();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)

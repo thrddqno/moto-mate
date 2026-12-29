@@ -28,6 +28,8 @@ app:
   single-owner:
     enabled: ${SINGLE_OWNER_ENABLED:false}
     user-id: ${SINGLE_OWNER_USER_ID:}
+  sync:
+    token: ${SYNC_TOKEN:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173}
     allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}

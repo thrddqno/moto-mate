@@ -36,7 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         "app.single-owner.enabled=true",
         "app.single-owner.user-id=10000000-0000-0000-0000-000000000001",
-        "app.cors.allowed-origins=http://localhost:4173"
+        "app.cors.allowed-origins=http://localhost:4173",
+        "app.sync.token=test-sync-token-0123456789"
 })
 class SingleOwnerSecurityTest {
     @Configuration
@@ -58,6 +59,7 @@ class SingleOwnerSecurityTest {
     static class Probe {
         @GetMapping("/api/v1/probe") String get(Authentication auth) { return auth.getName(); }
         @PostMapping("/api/v1/probe") String post(Authentication auth) { return auth.getName(); }
+        @PostMapping("/api/v1/sync") String sync(Authentication auth) { return auth.getName(); }
     }
     @Autowired WebApplicationContext context;
     MockMvc mvc;
@@ -80,5 +82,16 @@ class SingleOwnerSecurityTest {
     @Test void noLoginOrLogoutEndpointsInLocalMode() throws Exception {
         mvc.perform(post("/api/v1/auth/session").with(csrf())).andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/auth/logout").with(csrf())).andExpect(status().isForbidden());
+    }
+    @Test void syncAcceptsOnlyTheConfiguredToken() throws Exception {
+        mvc.perform(post("/api/v1/sync")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/sync").with(csrf().asHeader())).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/sync").header("Authorization", "Bearer wrong")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/sync").header("Authorization", "Bearer test-sync-token-0123456789"))
+                .andExpect(status().isOk()).andExpect(content().string("phone"));
+    }
+    @Test void syncTokenDoesNotBypassCsrfElsewhere() throws Exception {
+        mvc.perform(post("/api/v1/probe").header("Authorization", "Bearer test-sync-token-0123456789"))
+                .andExpect(status().isForbidden());
     }
 }

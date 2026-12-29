@@ -35,6 +35,9 @@ services:
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms64m -Xmx512m -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError}
       SINGLE_OWNER_ENABLED: ${SINGLE_OWNER_ENABLED:-true}
       SINGLE_OWNER_USER_ID: ${SINGLE_OWNER_USER_ID:-}
+      SYNC_TOKEN: ${SYNC_TOKEN:-}
+      # "Today" and the 8 AM reminder job follow this zone.
+      TZ: Asia/Manila
       DB_URL: jdbc:postgresql://postgres:5432/motomate_dev
       DB_USERNAME: motomate_admin
       DB_PASSWORD: motomate_password
@@ -64,6 +67,7 @@ services:
     pids_limit: 64
     ports:
       - "127.0.0.1:4173:8080"
+      - "${SYNC_BIND:-127.0.0.1}:4174:8090"
     depends_on:
       - backend
 

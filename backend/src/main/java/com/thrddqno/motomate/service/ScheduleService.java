@@ -9,6 +9,7 @@ import com.thrddqno.motomate.entity.MaintenanceTemplate;
 import com.thrddqno.motomate.entity.Motorcycle;
 import com.thrddqno.motomate.enums.IntervalType;
 import com.thrddqno.motomate.exception.ResourceNotFoundException;
+import com.thrddqno.motomate.exception.SupersededException;
 import com.thrddqno.motomate.repository.MaintenanceScheduleRepository;
 import com.thrddqno.motomate.repository.MaintenanceTemplateRepository;
 import com.thrddqno.motomate.repository.MotorcycleRepository;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -78,6 +80,11 @@ public class ScheduleService {
 
     @Transactional
     public ScheduleResponse createSchedule(UUID motorcycleId, CreateScheduleRequest request, UUID userId) {
+        return createSchedule(motorcycleId, request, userId, UUID.randomUUID(), Instant.now());
+    }
+
+    @Transactional
+    public ScheduleResponse createSchedule(UUID motorcycleId, CreateScheduleRequest request, UUID userId, UUID id, Instant at) {
         Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
                 .filter(m -> m.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
@@ -85,18 +92,22 @@ public class ScheduleService {
         MaintenanceTemplate template = templateRepository.findById(request.getTemplateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Template not found"));
 
+        LocalDate today = LocalDate.ofInstant(at, ZoneId.systemDefault());
         MaintenanceSchedule schedule = MaintenanceSchedule.builder()
+                .id(id)
+                .createdAt(at)
+                .updatedAt(at)
                 .motorcycle(motorcycle)
                 .template(template)
                 .intervalType(request.getIntervalType())
                 .intervalMileage(request.getIntervalMileage())
                 .intervalDays(request.getIntervalDays())
                 .lastServiceMileage(motorcycle.getCurrentMileage())
-                .lastServiceDate(LocalDate.now())
+                .lastServiceDate(today)
                 .isActive(true)
                 .build();
 
-        calculateNextDue(schedule, motorcycle.getCurrentMileage(), LocalDate.now());
+        calculateNextDue(schedule, motorcycle.getCurrentMileage(), today);
 
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
         return toResponse(saved);
@@ -104,11 +115,20 @@ public class ScheduleService {
 
     @Transactional
     public ScheduleResponse updateSchedule(UUID scheduleId, UpdateScheduleRequest request, UUID userId) {
+        return updateSchedule(scheduleId, request, userId, Instant.now());
+    }
+
+    @Transactional
+    public ScheduleResponse updateSchedule(UUID scheduleId, UpdateScheduleRequest request, UUID userId, Instant at) {
         MaintenanceSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
 
         if (!schedule.getMotorcycle().getUser().getId().equals(userId)) {
             throw new ResourceNotFoundException("Schedule not found");
+        }
+
+        if (schedule.getUpdatedAt().isAfter(at)) {
+            throw new SupersededException();
         }
 
         if (request.getIntervalType() != null) {
@@ -128,7 +148,7 @@ public class ScheduleService {
         }
 
         calculateNextDue(schedule, schedule.getLastServiceMileage(), schedule.getLastServiceDate());
-        schedule.setUpdatedAt(Instant.now());
+        schedule.setUpdatedAt(at);
 
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
         return toResponse(saved);
@@ -136,6 +156,11 @@ public class ScheduleService {
 
     @Transactional
     public void deleteSchedule(UUID scheduleId, UUID userId) {
+        deleteSchedule(scheduleId, userId, Instant.now());
+    }
+
+    @Transactional
+    public void deleteSchedule(UUID scheduleId, UUID userId, Instant at) {
         MaintenanceSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
 
@@ -143,8 +168,12 @@ public class ScheduleService {
             throw new ResourceNotFoundException("Schedule not found");
         }
 
-        schedule.setDeletedAt(Instant.now());
-        schedule.setUpdatedAt(Instant.now());
+        if (schedule.getUpdatedAt().isAfter(at)) {
+            throw new SupersededException();
+        }
+
+        schedule.setDeletedAt(at);
+        schedule.setUpdatedAt(at);
         scheduleRepository.save(schedule);
     }
 

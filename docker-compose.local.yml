@@ -26,6 +26,8 @@ services:
     environment:
       SINGLE_OWNER_ENABLED: ${SINGLE_OWNER_ENABLED:-true}
       SINGLE_OWNER_USER_ID: ${SINGLE_OWNER_USER_ID:-}
+      SYNC_TOKEN: ${SYNC_TOKEN:-}
+      TZ: Asia/Manila
       DB_URL: jdbc:postgresql://postgres:5432/motomate_dev
       DB_USERNAME: motomate_admin
       DB_PASSWORD: motomate_password
