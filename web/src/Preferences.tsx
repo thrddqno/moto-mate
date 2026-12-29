@@ -1,12 +1,16 @@
+import { lazy, Suspense } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { request } from "./api";
+import { isApp, request } from "./api";
 import { Panel } from "./visuals";
 import { Label } from "./components/ui/label";
 import { Input } from "./components/ui/input";
 import { Button } from "./components/ui/button";
 import { ErrorState } from "./ui";
 import type { UserProfile } from "./types";
+const PhoneSettings = isApp
+  ? lazy(() => import("./local/PhoneSettings"))
+  : null;
 export function Preferences({ profile }: { profile: UserProfile }) {
   const qc = useQueryClient(),
     m = useMutation({
@@ -19,6 +23,11 @@ export function Preferences({ profile }: { profile: UserProfile }) {
     });
   return (
     <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
+      {PhoneSettings && (
+        <Suspense>
+          <PhoneSettings />
+        </Suspense>
+      )}
       <Panel title="Display preferences">
         <div className="grid gap-4">
           {[

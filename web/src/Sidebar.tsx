@@ -33,7 +33,7 @@ export function Sidebar({
   onTheme: () => void;
 } & Pick<ComponentProps<typeof PaletteButton>, "bikes" | "open">) {
   return (
-    <aside className="sticky top-0 z-20 flex h-dvh flex-col border-r bg-card px-3 py-6 max-md:h-auto max-md:flex-row max-md:items-center max-md:justify-between max-md:py-3">
+    <aside className="sticky top-0 z-20 flex h-dvh flex-col border-r bg-card px-3 py-6 max-md:h-auto max-md:flex-row max-md:items-center max-md:justify-between max-md:pb-3 max-md:pt-[max(12px,var(--safe-area-inset-top,env(safe-area-inset-top)))]">
       <Link
         to="/dashboard"
         className="mb-7 flex items-center gap-3 px-2 font-semibold max-md:mb-0"
@@ -46,7 +46,7 @@ export function Sidebar({
           <br className="max-md:hidden" /> Mate
         </span>
       </Link>
-      <nav className="grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:flex max-md:justify-around max-md:border-t max-md:bg-card max-md:pb-[env(safe-area-inset-bottom)]">
+      <nav className="grid gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:flex max-md:justify-around max-md:border-t max-md:bg-card max-md:pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))]">
         {destinations.map(([to, label, Icon]) => (
           <NavLink
             key={to}

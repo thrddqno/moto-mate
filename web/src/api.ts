@@ -6,6 +6,8 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+/** True in the phone build, where records live on the device instead of behind an API. */
+export const isApp = import.meta.env.MODE === "app";
 let csrf: Promise<string> | undefined;
 export function resetCsrf() {
   csrf = undefined;
@@ -15,6 +17,10 @@ export async function request<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
+  if (isApp) {
+    const { phoneStore } = await import("./local/app");
+    return (await (await phoneStore()).handle(path, method, body)) as T;
+  }
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };

@@ -136,7 +136,7 @@ export function Overlay({
       <Drawer.Root open onOpenChange={(v) => !v && close()}>
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[94dvh] overflow-y-auto rounded-t-xl border bg-card p-5 pb-[max(20px,env(safe-area-inset-bottom))]">
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[94dvh] overflow-y-auto rounded-t-xl border bg-card p-5 pb-[max(20px,var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))]">
             <div className="mb-4 flex items-center justify-between">
               <Drawer.Title className="text-lg font-semibold">
                 {title}

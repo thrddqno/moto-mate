@@ -8,6 +8,7 @@ This project was generated and iterated with OpenCode, an AI coding agent platfo
 
 - Backend: Spring Boot, Java 21, Flyway, PostgreSQL, Firebase Admin Auth
 - Frontend: React, TypeScript, Vite, PWA service worker and manifest
+- Android: Capacitor, SQLite
 - Local infrastructure: Docker Compose with PostgreSQL, backend, and frontend services
 
 ## Run The Full Local Stack
@@ -50,32 +51,55 @@ Local URLs:
 - Frontend: `http://localhost:4173`
 - Backend health: `http://localhost:8081/api/health`
 - PostgreSQL: `localhost:5432`
+- Phone sync: port `4174`, this computer only unless `SYNC_BIND` is changed
 
-## LAN Or Phone Testing
+## Android App
 
-When opening the frontend from another device on the same network, build the frontend with your machine's LAN IP so the browser can call the backend.
+The phone app is the same web UI packaged with Capacitor. It keeps its own SQLite records, works with the server off, and syncs over the home network without port forwarding.
 
-Example:
+### Connect it to the server
+
+1. In the root `.env`, set `SYNC_TOKEN` to the output of `openssl rand -hex 10`, and `SYNC_BIND=0.0.0.0`.
+2. Run `docker compose up -d --build`. Port 4174 now accepts token-protected sync requests from the network and nothing else.
+3. In the app, open Settings, enter this computer's IP address and the token, and save.
+
+Connect before adding a bike on the phone. A bike added on both sides becomes two bikes.
+
+If the phone cannot connect, check the computer's firewall for port 4174. Reserve the computer's IP address in the router so it does not change.
+
+The app syncs when opened, after each change and when the network returns. While closed, it sends waiting changes about every 15 minutes on Wi-Fi; Android may delay this. Changes made on the PC arrive when the app is next opened.
+
+Service logs from both sides are always kept. When the same bike or schedule was edited on both, the newer edit wins. Changes the server refuses are listed in the app's Settings.
+
+Sync uses plain HTTP, so use it only on a network you trust.
+
+### Release a version
+
+Releases need a signing key, created once:
 
 ```bash
-export FIREBASE_SERVICE_ACCOUNT_BASE64="$(base64 -w 0 backend/src/main/resources/firebase-service-account.json)"
-export DEVICE_TOKEN_ENCRYPTION_KEY_BASE64="$(openssl rand -base64 32)"
-export DEVICE_TOKEN_HASH_KEY_BASE64="$(openssl rand -base64 32)"
-export DEVICE_TOKEN_KEY_VERSION=v1
-export VITE_API_URL=http://192.168.100.2:8081/api/v1
-export VITE_FIREBASE_API_KEY=your_firebase_web_api_key
-export VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-export VITE_FIREBASE_PROJECT_ID=your_project_id
-export VITE_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
-export VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-export VITE_FIREBASE_APP_ID=your_firebase_web_app_id
-
-docker compose up --build
+keytool -genkeypair -keystore motomate-release.jks -alias motomate -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Moto Mate"
 ```
 
-Then open `http://192.168.100.2:4173` from the phone.
+Keep that file and its password somewhere safe. Android only installs updates signed with the same key, and losing it means uninstalling the app along with any unsynced records. Add both as repository secrets:
 
-PWA install prompts and service workers require a secure context. `localhost` is allowed by browsers, but LAN HTTP origins such as `http://192.168.x.x` are not installable PWAs. For phone install testing, use the web HTTPS preview workflow documented in `web/README.md` or a trusted local HTTPS certificate.
+```bash
+base64 -w 0 motomate-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+```
+
+```bash
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+Pushing a tag such as `v0.1.0` then builds the APK and publishes it as a GitHub release. In Obtainium, add this repository's URL to install it and receive updates.
+
+### Build locally
+
+Requires JDK 21 and the Android SDK:
+
+```bash
+cd web && npm run build:app && cd android && ./gradlew assembleDebug
+```
 
 ## Dev Mode
 
@@ -124,13 +148,6 @@ export CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:4173
 ```
 
 The checked-in Compose defaults use non-secure session cookies for local HTTP testing. For HTTPS deployments, set `SESSION_COOKIE_SECURE=true`; for cross-site frontend/backend deployments, also review `SESSION_COOKIE_SAME_SITE` for the target browser behavior.
-
-For LAN testing from a phone, add the machine IP origin or use local-network origin patterns:
-
-```bash
-export CORS_ALLOWED_ORIGIN_PATTERNS=http://192.168.*.*:5173,http://192.168.*.*:4173
-```
-
 
 ### Local Docker runtime budgets
 

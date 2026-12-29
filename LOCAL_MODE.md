@@ -8,7 +8,7 @@ The backend validates that owner on startup and refuses to start for a missing/d
 
 Product endpoint methods, bodies and response shapes are unchanged. `GET /api/v1/auth/session` is retained as a compatibility owner-bootstrap endpoint; it succeeds without a session cookie in local mode. Login/logout POST endpoints are denied in this mode. CSRF remains enabled: writes require the cookie plus `X-XSRF-TOKEN` obtained through `/api/v1/auth/csrf`. CORS defaults are restricted to local browser origins.
 
-All published Docker ports are bound to `127.0.0.1`: frontend 4173, backend 8081, PostgreSQL 5432. Open http://localhost:4173 on this computer. Other computers and phones cannot connect through these bindings. Do not expose this no-login configuration through port forwarding, a tunnel or a public reverse proxy.
+All published Docker ports are bound to `127.0.0.1`: frontend 4173, backend 8081, PostgreSQL 5432. Open http://localhost:4173 on this computer. Other computers and phones cannot connect through these bindings. The exception is port 4174, which serves only `/api/v1/sync` to the Android app, requires `SYNC_TOKEN`, and reaches the network only when `SYNC_BIND` is set (see README). Do not expose this no-login configuration through port forwarding, a tunnel or a public reverse proxy.
 
 Browser Firebase code and its build-time configuration were removed. Server-side Firebase and device-token keys are retained for existing reminder capability. The ignored `.env` preserves existing server credentials, without rotating them. The prior Firebase backend implementation remains available with single-owner mode disabled, but this frontend intentionally has no interactive login UI.
 

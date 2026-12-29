@@ -18,7 +18,7 @@ import {
   Search,
   MoreHorizontal,
 } from "lucide-react";
-import { request, all } from "./api";
+import { isApp, request, all } from "./api";
 import {
   Overlay,
   Status,
@@ -82,6 +82,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
+    if (isApp) void import("./local/app").then((x) => x.matchSystemBars(theme));
   }, [theme]);
   useEffect(() => {
     if (
@@ -322,7 +323,7 @@ export default function App() {
           bikes={bs}
           open={open}
         />
-        <main className="min-w-0 px-6 pb-20 pt-2 max-md:px-3 md:pb-6 lg:px-7">
+        <main className="min-w-0 px-6 pb-[calc(80px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2 max-md:px-3 md:pb-6 lg:px-7">
           {page === "dashboard" ? (
             <>
               {header("Dashboard", quick)}
