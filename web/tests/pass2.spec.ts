@@ -372,7 +372,7 @@ test("chart values can be inspected by keyboard and fixed navigation stays in th
   const after = await page.locator("aside").boundingBox();
   expect(after?.y).toBe(before?.y);
   await page.setViewportSize({ width: 360, height: 800 });
-  const nav = await page.locator("nav").boundingBox();
+  const nav = await page.getByRole("navigation", { name: "Main" }).boundingBox();
   expect(Math.round((nav?.y || 0) + (nav?.height || 0))).toBe(800);
 });
 test("all charts fit their containers without horizontal scrolling", async ({ page }) => {
@@ -398,7 +398,7 @@ test("all charts fit their containers without horizontal scrolling", async ({ pa
       await page.goto(base + path);
       if (phone && path === "/history")
         await page.getByRole("button", { name: "Trends" }).click();
-      const charts = page.locator("svg[viewBox^='0 0 340']");
+      const charts = page.locator("svg[data-chart]");
       await expect(charts.first()).toBeVisible();
       for (const chart of await charts.all()) {
         const fits = await chart.evaluate((svg) => {
@@ -428,6 +428,11 @@ test("full-width shell, simple settings, and unclipped history", async ({
   await expect(page.locator("h1")).toBeVisible();
   expect((await page.locator("aside").boundingBox())?.x).toBe(0);
   await page.goto(base + "/settings");
+  await page
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("link", { name: "Preferences" })
+    .click();
+  await expect(page).toHaveURL(base + "/settings/preferences");
   await expect(
     page.getByRole("heading", { name: "Preferences", exact: true }),
   ).toBeVisible();
@@ -550,4 +555,110 @@ test("sidebar has labelled footer actions and collapses from its footer", async 
   await expect(
     page.getByText("Collapse sidebar", { exact: true }),
   ).toBeVisible();
+});
+test("a setting unfolds, saves and cancels from the keyboard", async ({
+  page,
+}) => {
+  await mock(page);
+  const saved: unknown[] = [];
+  await page.route("**/notification-settings", (r) => {
+    saved.push(r.request().postDataJSON());
+    return r.fulfill({ json: { success: true, data: {} } });
+  });
+  await page.goto(base + "/settings/reminders");
+  const row = page.getByRole("button", { name: /Days before due/ }),
+    input = page.getByRole("spinbutton", { name: "Days before due" });
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await page.keyboard.press("Enter");
+  await input.fill("99");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Enter 30 or less.")).toBeVisible();
+  await expect(input).toBeFocused();
+  expect(saved).toEqual([]);
+  await input.fill("14");
+  await page.keyboard.press("Enter");
+  await expect(input).toHaveCount(0);
+  await expect(row).toBeFocused();
+  expect(saved).toEqual([
+    { reminderThresholdDays: 14, reminderThresholdPercent: 10 },
+  ]);
+});
+test("an incomplete form says what is missing next to each field", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto(base + "/dashboard");
+  await page.getByRole("button", { name: "Log service", exact: true }).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("button", { name: "Log service", exact: true }).click();
+  await expect(form.getByText("Choose one.")).toBeVisible();
+  await expect(form.getByText("This field is required.")).toBeVisible();
+  await expect(form.getByLabel("Scheduled task")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("option", { name: "Choose a task" }),
+  ).toHaveCount(0);
+  await page.getByRole("option", { name: "Oil change" }).click();
+  await expect(form.getByText("Choose one.")).toHaveCount(0);
+});
+test("pages have titles, start at the top and remember the sidebar", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto(base + "/dashboard");
+  await expect(page).toHaveTitle("Dashboard · Moto Mate");
+  await expect(page.getByText("Brake fluid change").first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 500));
+  await expect(page.locator("h1")).toBeInViewport();
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page).toHaveTitle("History · Moto Mate");
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Expand sidebar" }),
+  ).toBeVisible();
+});
+test("pausing shows at once and is undone when it fails", async ({ page }) => {
+  await mock(page);
+  let answer: (() => void) | undefined;
+  await page.route("**/schedules/s1", async (r) => {
+    await new Promise<void>((done) => (answer = done));
+    return r.fulfill({
+      status: 500,
+      json: { success: false, message: "Synthetic pause failure" },
+    });
+  });
+  await page.goto(base + "/bikes/" + bike.id);
+  await page.getByRole("button", { name: "Actions for Oil change" }).click();
+  await page.getByRole("menuitem", { name: "Pause" }).click();
+  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+  await expect.poll(() => !!answer).toBe(true);
+  answer!();
+  await expect(page.getByText("Synthetic pause failure")).toBeVisible();
+  await expect(page.getByText("Paused", { exact: true })).toHaveCount(0);
+});
+test("failures and missing bikes offer only what works", async ({ page }) => {
+  await mock(page);
+  await page.route("**/motorcycles/gone/detail", (r) =>
+    r.fulfill({
+      status: 404,
+      json: { success: false, message: "Motorcycle not found" },
+    }),
+  );
+  await page.goto(base + "/bikes/gone");
+  await expect(page.getByRole("alert")).toContainText("Motorcycle not found");
+  await expect(page.getByRole("button", { name: "Bike actions" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to Garage" })).toBeVisible();
+  await page.route("**/api/v1/dashboard", (r) =>
+    r.fulfill({ status: 500, json: { success: false, message: "Down" } }),
+  );
+  await page.goto(base + "/dashboard");
+  await expect(page.getByRole("alert")).toContainText("Down");
+  await expect(page.getByText(/No active schedules/)).toHaveCount(0);
 });

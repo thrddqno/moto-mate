@@ -6,17 +6,24 @@ import {
   Suspense,
   useState,
   useEffect,
+  type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from "react-router-dom";
 import {
   useQuery,
   useQueryClient,
   useMutation,
   useInfiniteQuery,
+  keepPreviousData,
 } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast, Toaster } from "sonner";
 import {
   Plus,
   RefreshCw,
@@ -26,6 +33,8 @@ import {
   MoreHorizontal,
   ArrowLeft,
   Bike,
+  BookOpen,
+  Compass,
   Pause,
   Pencil,
   Play,
@@ -54,7 +63,8 @@ import {
   readFields,
   type FieldValues,
 } from "./fields";
-import { FieldInput } from "./settings";
+import { FieldInput, SettingsFields, SettingsSection } from "./settings";
+import { Skeleton } from "./components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -77,7 +87,7 @@ import {
   BikeOdometer,
 } from "./visuals";
 import { remainder } from "./display";
-import { usePhone } from "./use-phone";
+import { usePhone, useTablet } from "./use-phone";
 import {
   LogFab,
   PhoneBike,
@@ -120,9 +130,13 @@ export default function App() {
   const qc = useQueryClient(),
     location = useLocation(),
     navigate = useNavigate(),
-    phone = usePhone();
+    arrivedBy = useNavigationType(),
+    phone = usePhone(),
+    tablet = useTablet();
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "dark"),
-    [collapsed, collapse] = useState(false),
+    // Until chosen, the sidebar folds where space is short.
+    [sidebar, setSidebar] = useState(localStorage.getItem("sidebar")),
+    collapsed = sidebar ? sidebar === "collapsed" : tablet,
     [editor, setEditor] = useState<Editor | null>(null);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -193,6 +207,8 @@ export default function App() {
       ),
     getNextPageParam: (p) => (p.hasMore ? p.nextCursor : undefined),
     enabled: authed,
+    // Typing in the search keeps the last results until the next arrive.
+    placeholderData: keepPreviousData,
   });
   const journal = useQuery({
     queryKey: ["journal"],
@@ -236,11 +252,31 @@ export default function App() {
       request("/motorcycles/" + s.motorcycleId + "/schedules/" + s.id, "PUT", {
         isActive: !s.isActive,
       }),
-    onSuccess: () => {
-      qc.invalidateQueries();
-      toast.success("Schedule updated");
+    // Shows at once, and goes back if saving fails.
+    onMutate: async (s) => {
+      const queryKey = ["detail", s.motorcycleId];
+      await qc.cancelQueries({ queryKey });
+      const before = qc.getQueryData<MotorcycleDetail>(queryKey);
+      qc.setQueryData<MotorcycleDetail>(
+        queryKey,
+        (d) =>
+          d && {
+            ...d,
+            schedules: d.schedules.map((x) =>
+              x.id === s.id ? { ...x, isActive: !s.isActive } : x,
+            ),
+          },
+      );
+      return { queryKey, before };
     },
-    onError: (e) => toast.error(e.message),
+    onSuccess: (_, s) => {
+      qc.invalidateQueries();
+      toast.success(s.isActive ? "Schedule paused" : "Schedule resumed");
+    },
+    onError: (e, _, was) => {
+      if (was) qc.setQueryData(was.queryKey, was.before);
+      toast.error(e.message);
+    },
   });
   const saveBike = async (b: Motorcycle, changed: FieldValues) => {
     await request("/motorcycles/" + b.id, "PUT", {
@@ -249,6 +285,22 @@ export default function App() {
     });
     await qc.invalidateQueries();
   };
+  const bike = bs.find((b) => b.id === bikeId),
+    page = parts[1] || "dashboard",
+    place = "/" + page + (page === "bikes" && bikeId ? "/" + bikeId : ""),
+    pageTitle =
+      bike?.name ||
+      { dashboard: "Dashboard", bikes: "Garage", history: "History", settings: "Settings" }[
+        page
+      ];
+  useEffect(() => {
+    document.title = (pageTitle ? pageTitle + " · " : "") + "Moto Mate";
+  }, [pageTitle]);
+  useEffect(() => {
+    // Going back returns to where the page was left, which browsers do themselves.
+    if (arrivedBy !== "POP") window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new page starts at its top
+  }, [place]);
   if (session.isPending)
     return phone ? (
       <main className={phonePage}>
@@ -281,21 +333,52 @@ export default function App() {
         />
       </main>
     );
-  const bike = bs.find((b) => b.id === bikeId),
-    page = parts[1] || "dashboard",
-    serverPage = isApp && parts[2] === "server",
+  const serverPage = isApp && parts[2] === "server",
     toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
-  const header = (title: string, action?: ReactNode) => (
-    <header className="mb-4 flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-3">
-      <div className="flex flex-wrap items-baseline gap-x-4">
-        <h1>{title}</h1>
-        <span className="text-sm text-muted-foreground max-md:hidden">
-          {date(today())}
-        </span>
+  const header = (
+    title: string,
+    action?: ReactNode,
+    detail: string = date(today()),
+    back?: { to: string; label: string },
+  ) => (
+    <header className="sticky top-0 z-10 -mx-6 -mt-2 mb-4 flex min-h-[76px] items-center justify-between gap-4 border-b bg-background px-6 lg:-mx-7 lg:px-7">
+      <div className="flex min-w-0 items-center gap-2">
+        {back && (
+          <Button asChild variant="ghost" size="icon" className="-ml-2">
+            <Link to={back.to} aria-label={back.label} title={back.label}>
+              <ArrowLeft />
+            </Link>
+          </Button>
+        )}
+        <div className="flex min-w-0 items-baseline gap-x-4">
+          <h1 className="truncate" title={title}>
+            {title}
+          </h1>
+          <span className="truncate text-sm text-muted-foreground">
+            {detail}
+          </span>
+        </div>
       </div>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </header>
   );
+  /** For parts drawn from the service records. */
+  const fromLogs = (content: ReactNode) =>
+    journal.isPending ? (
+      <div role="status" aria-label="Loading">
+        <Skeleton className="h-28" />
+      </div>
+    ) : journal.error ? (
+      <p>Not available right now.</p>
+    ) : (
+      content
+    );
+  const bikeIdentity = [
+    [bike?.year, bike?.make, bike?.model].filter(Boolean).join(" "),
+    bike?.licensePlate,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const add = (
     <Button onClick={() => open({ kind: "bike" })}>
       <Plus />
@@ -386,6 +469,18 @@ export default function App() {
       (l) =>
         (!from || l.dateOfService >= from) && (!to || l.dateOfService <= to),
     );
+  const filtering = !!(filter || task || from || to),
+    clearFilters = () => {
+      setFilter("");
+      setTask("");
+      setFrom("");
+      setTo("");
+    },
+    clearHistory = (
+      <Button variant="ghost" onClick={clearFilters}>
+        Clear filters
+      </Button>
+    );
   const loadMore = history.hasNextPage && (
     <Button
       variant="outline"
@@ -400,6 +495,7 @@ export default function App() {
       (!filter || i.motorcycleId === filter) &&
       (status === "all" || i.status === status),
   );
+  const shownLogs = logs.filter((l) => !filter || l.motorcycleId === filter);
   const selectBike = (
     <FormSelect
       aria-label="Filter bike"
@@ -414,28 +510,30 @@ export default function App() {
       ))}
     </FormSelect>
   );
+  const about = (context: string) => (dashboard.data ? context : "");
   const stats = [
     {
       label: "Overdue",
       count: dashboard.data?.overdue.length,
       status: "OVERDUE",
-      context: worst(dashboard.data?.overdue || []),
+      context: about(worst(dashboard.data?.overdue || [])),
     },
     {
       label: "Due soon",
       count: dashboard.data?.dueSoon.length,
       status: "DUE_SOON",
-      context: worst(dashboard.data?.dueSoon || []),
+      context: about(worst(dashboard.data?.dueSoon || [])),
     },
     {
       label: "Active schedules",
       count: dashboard.data?.totalActiveSchedules,
       status: "all",
-      context:
+      context: about(
         number(dashboard.data?.totalBikes) +
-        (dashboard.data?.totalBikes === 1
-          ? " bike in the garage"
-          : " bikes in the garage"),
+          (dashboard.data?.totalBikes === 1
+            ? " bike in the garage"
+            : " bikes in the garage"),
+      ),
     },
     {
       label: "Services this year",
@@ -457,9 +555,19 @@ export default function App() {
             : "md:grid-cols-[210px_minmax(0,1fr)]")
         }
       >
+        <a
+          href="#content"
+          className="fixed top-2 left-2 z-50 -translate-y-20 rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground focus:translate-y-0"
+        >
+          Skip to content
+        </a>
         <Sidebar
           collapsed={collapsed}
-          onCollapse={() => collapse(!collapsed)}
+          onCollapse={() => {
+            const next = collapsed ? "open" : "collapsed";
+            setSidebar(next);
+            localStorage.setItem("sidebar", next);
+          }}
           theme={theme}
           onTheme={toggleTheme}
           bikes={bs}
@@ -467,8 +575,11 @@ export default function App() {
         />
         {/* Keeps scrolled content from showing behind the status bar. */}
         <div className="fixed inset-x-0 top-0 z-10 h-[var(--safe-top)] bg-background md:hidden" />
-        <main className={
-            "min-w-0 px-6 pt-2 md:pb-6 lg:px-7 " +
+        <main
+          id="content"
+          tabIndex={-1}
+          className={
+            "min-w-0 px-6 pt-2 outline-none md:pb-6 lg:px-7 " +
             phonePage +
             // Clears the tab bar, and the Log button where there is one.
             (page === "settings" || (page === "bikes" && !bikeId)
@@ -541,14 +652,7 @@ export default function App() {
               <PhoneHeader
                 back="/bikes"
                 title={bike?.name || "Bike detail"}
-                detail={[
-                  [bike?.year, bike?.make, bike?.model]
-                    .filter(Boolean)
-                    .join(" "),
-                  bike?.licensePlate,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                detail={bikeIdentity}
               >
                 {bike && bikeMenu}
               </PhoneHeader>
@@ -579,12 +683,7 @@ export default function App() {
             <>
               <PhoneHeader title="History" />
               <PhoneHistory
-                clear={() => {
-                  setFilter("");
-                  setTask("");
-                  setFrom("");
-                  setTo("");
-                }}
+                clear={clearFilters}
                 bikes={bs}
                 logs={logs}
                 visits={
@@ -613,27 +712,43 @@ export default function App() {
             <>
               {header("Dashboard", quick)}
               <div className="mb-4 grid grid-cols-4 gap-3 max-sm:grid-cols-2">
-                {stats.map((s) => (
-                  <button
-                    key={s.label}
-                    className="flex min-h-28 flex-col items-start justify-between gap-1 rounded-lg border bg-card p-3 text-left hover:bg-muted/50"
-                    onClick={() =>
-                      s.status === "history"
-                        ? navigate("/history")
-                        : setStatus(s.status)
-                    }
-                  >
-                    <span className="block text-sm text-muted-foreground">
-                      {s.label}
-                    </span>
-                    <div className="flex h-10 shrink-0 items-center">
-                      <Headline value={s.count} />
-                    </div>
-                    <p className="line-clamp-2 text-xs" title={s.context}>
-                      {s.context}
-                    </p>
-                  </button>
-                ))}
+                {stats.map((s) => {
+                  const chosen = status === s.status;
+                  return (
+                    <button
+                      key={s.label}
+                      aria-pressed={s.status === "history" ? undefined : chosen}
+                      className={
+                        "flex min-h-28 flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left transition-colors hover:border-input hover:bg-muted/50 " +
+                        (chosen && s.status !== "all" ? "border-primary!" : "")
+                      }
+                      onClick={() =>
+                        s.status === "history"
+                          ? navigate("/history")
+                          : setStatus(chosen ? "all" : s.status)
+                      }
+                    >
+                      <span className="block text-sm text-muted-foreground">
+                        {s.label}
+                      </span>
+                      <div className="flex h-10 shrink-0 items-center">
+                        {s.count != null ? (
+                          <Headline value={s.count} />
+                        ) : (s.status === "history" ? journal : dashboard)
+                            .isPending ? (
+                          <Skeleton className="h-8 w-14" />
+                        ) : (
+                          <span className="font-display text-[38px] leading-none">
+                            —
+                          </span>
+                        )}
+                      </div>
+                      <p className="line-clamp-2 min-h-4 text-xs" title={s.context}>
+                        {s.context}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
               <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_clamp(360px,30%,440px)]">
                 <div className="min-w-0 space-y-4">
@@ -648,7 +763,12 @@ export default function App() {
                           journal.refetch();
                         }}
                       >
-                        <RefreshCw className="size-3" />
+                        <RefreshCw
+                          className={
+                            "size-3 " +
+                            (dashboard.isFetching ? "animate-spin" : "")
+                          }
+                        />
                         Refresh{" "}
                         <span className="text-xs text-muted-foreground">
                           {dashboard.dataUpdatedAt
@@ -675,11 +795,12 @@ export default function App() {
                       </Tabs>
                       <div className="w-36">{selectBike}</div>
                     </div>
-                    <p className="mb-2 text-xs">
-                      Limiting is derived from returned interval fractions, not
-                      a backend field. Ticks: dashboard reference of 1,000 km /
-                      7 days.
-                    </p>{" "}
+                    {filtered.length > 0 && (
+                      <p className="mb-2 text-xs">
+                        The mark on each bar is 1,000 km or 7 days to go. When a
+                        task has both limits, the closer one is larger.
+                      </p>
+                    )}
                     {dashboard.isPending ? (
                       <Loading />
                     ) : dashboard.error ? (
@@ -690,15 +811,27 @@ export default function App() {
                     ) : (
                       <Runway
                         items={filtered}
+                        showBike={bs.length > 1}
                         onLog={(i) =>
                           open({ kind: "log", bike: i.motorcycleId, item: i })
                         }
                       />
-                    )}{" "}
-                    {!filtered.length && !dashboard.isPending && (
+                    )}
+                    {!filtered.length && dashboard.data && (
                       <Empty
+                        icon={items.length ? undefined : Wrench}
                         action={
-                          dashboard.data?.totalBikes ? (
+                          items.length ? (
+                            <Button
+                              variant="outline"
+                              onClick={() => {
+                                setStatus("all");
+                                setFilter("");
+                              }}
+                            >
+                              Show all tasks
+                            </Button>
+                          ) : dashboard.data.totalBikes ? (
                             <Button
                               variant="outline"
                               onClick={() =>
@@ -714,7 +847,9 @@ export default function App() {
                       >
                         {items.length
                           ? "No tasks match these filters."
-                          : "No active schedules."}
+                          : dashboard.data.totalBikes
+                            ? "No active schedules yet."
+                            : "Add a bike to start its maintenance schedule."}
                       </Empty>
                     )}
                   </Panel>
@@ -723,6 +858,8 @@ export default function App() {
                       error={journal.error}
                       retry={() => journal.refetch()}
                     />
+                  ) : journal.isPending ? (
+                    <Panel title="Recent visits">{fromLogs(null)}</Panel>
                   ) : (
                     <Recent logs={logs} bikes={bs} />
                   )}
@@ -743,26 +880,23 @@ export default function App() {
                         </Button>
                       </Panel>
                     ))}
-                  <Panel title="Status split">
-                    <StatusSplit
-                      items={items.filter(
-                        (i) => !filter || i.motorcycleId === filter,
-                      )}
-                    />
-                  </Panel>
+                  {items.length > 0 && (
+                    <Panel title="Status split">
+                      <StatusSplit
+                        items={items.filter(
+                          (i) => !filter || i.motorcycleId === filter,
+                        )}
+                      />
+                    </Panel>
+                  )}
                   <Panel title="Odometer over time">
-                    <OdometerChart
-                      logs={logs.filter(
-                        (l) => !filter || l.motorcycleId === filter,
-                      )}
-                      bikes={bs}
-                    />
+                    {fromLogs(<OdometerChart logs={shownLogs} bikes={bs} />)}
                   </Panel>
                   <Panel title="Services per month">
-                    <MonthChart logs={logs} />
+                    {fromLogs(<MonthChart logs={shownLogs} />)}
                   </Panel>
                   <Panel title="Spend">
-                    <MonthChart logs={logs} spend />
+                    {fromLogs(<MonthChart logs={shownLogs} spend />)}
                   </Panel>
                 </div>
               </div>
@@ -770,14 +904,22 @@ export default function App() {
           ) : page === "bikes" ? (
             !bikeId ? (
               <>
-                {header("Garage", add)}
+                {header("Garage", bs.length > 0 && add)}
                 {bikes.isPending ? (
-                  <Loading />
+                  <Panel>
+                    <Loading />
+                  </Panel>
                 ) : bikes.error ? (
                   <ErrorState
                     error={bikes.error}
                     retry={() => bikes.refetch()}
                   />
+                ) : !bs.length ? (
+                  <Panel>
+                    <Empty icon={Bike} action={add}>
+                      No bikes yet. Add one to start its maintenance schedule.
+                    </Empty>
+                  </Panel>
                 ) : (
                   <div
                     className={
@@ -795,13 +937,6 @@ export default function App() {
                         onEdit={() => open({ kind: "bike", bike: b.id })}
                       />
                     ))}
-                    <button
-                      onClick={() => open({ kind: "bike" })}
-                      className="flex min-h-24 items-center justify-center gap-2 rounded-lg border border-dashed text-muted-foreground hover:bg-card"
-                    >
-                      <Plus />
-                      Add bike
-                    </button>
                   </div>
                 )}
               </>
@@ -809,13 +944,19 @@ export default function App() {
               <>
                 {header(
                   bike?.name || "Bike detail",
-                  <div className="flex items-center gap-2">
-                    {quick}
-                    {bikeMenu}
-                  </div>,
+                  bike && (
+                    <div className="flex items-center gap-2">
+                      {quick}
+                      {bikeMenu}
+                    </div>
+                  ),
+                  bikeIdentity,
+                  { to: "/bikes", label: "Back to Garage" },
                 )}
                 {detail.isPending ? (
-                  <Loading />
+                  <Panel>
+                    <Loading />
+                  </Panel>
                 ) : detail.error ? (
                   <ErrorState
                     error={detail.error}
@@ -855,40 +996,45 @@ export default function App() {
                             </Button>
                           }
                         >
-                          {detail.data.schedules.map((s) => {
-                            const i = items.find((i) => i.scheduleId === s.id);
-                            return (
-                              <div
-                                key={s.id}
-                                className="grid grid-cols-[minmax(0,1fr)_40px] items-center border-b"
-                              >
-                                {i && s.isActive ? (
-                                  <RunwayRow
-                                    item={i}
-                                    onClick={() =>
-                                      open({
-                                        kind: "log",
-                                        bike: bikeId,
-                                        schedule: s,
-                                      })
-                                    }
-                                  />
-                                ) : (
-                                  <div className="flex items-center justify-between py-3">
-                                    <h3>{s.templateName}</h3>
-                                    {s.isActive ? (
-                                      <span className="text-sm text-muted-foreground">
-                                        Status unavailable
-                                      </span>
-                                    ) : (
-                                      <Status value="PAUSED" />
-                                    )}
-                                  </div>
-                                )}
-                                {scheduleMenu(s)}
-                              </div>
-                            );
-                          })}
+                          <div className="divide-y">
+                            {detail.data.schedules.map((s) => {
+                              const i = items.find((i) => i.scheduleId === s.id);
+                              return (
+                                <div
+                                  key={s.id}
+                                  className="grid min-h-13 grid-cols-[minmax(0,1fr)_40px] items-center"
+                                >
+                                  {i && s.isActive ? (
+                                    <RunwayRow
+                                      item={i}
+                                      detail={<Status value={i.status} />}
+                                      onClick={() =>
+                                        open({
+                                          kind: "log",
+                                          bike: bikeId,
+                                          schedule: s,
+                                        })
+                                      }
+                                    />
+                                  ) : (
+                                    <div className="flex items-center justify-between px-2 py-3">
+                                      <h3>{s.templateName}</h3>
+                                      {s.isActive ? (
+                                        <span className="text-sm text-muted-foreground">
+                                          {pause.isPending || dashboard.isFetching
+                                            ? "Updating…"
+                                            : "Status unavailable"}
+                                        </span>
+                                      ) : (
+                                        <Status value="PAUSED" />
+                                      )}
+                                    </div>
+                                  )}
+                                  {scheduleMenu(s)}
+                                </div>
+                              );
+                            })}
+                          </div>
                           {!detail.data.schedules.length && (
                             <Empty
                               action={
@@ -911,13 +1057,22 @@ export default function App() {
                             bikes={bs}
                           />
                           <Panel title="Odometer over time">
-                            <OdometerChart
-                              logs={logs.filter(
-                                (l) => l.motorcycleId === bikeId,
-                              )}
-                              bikes={bs}
-                            />
+                            {fromLogs(
+                              <OdometerChart
+                                logs={logs.filter(
+                                  (l) => l.motorcycleId === bikeId,
+                                )}
+                                bikes={bs}
+                              />,
+                            )}
                           </Panel>
+                          <SettingsSection title="Bike details">
+                            <SettingsFields
+                              fields={bikeFields}
+                              values={bikeValues(detail.data)}
+                              save={(changed) => saveBike(detail.data, changed)}
+                            />
+                          </SettingsSection>
                         </div>
                       </div>
                     </>
@@ -940,31 +1095,22 @@ export default function App() {
               )}
               <div className="mb-4 grid gap-4 lg:grid-cols-2">
                 <Panel title="Odometer timeline">
-                  <OdometerChart
-                    logs={logs.filter(
-                      (l) => !filter || l.motorcycleId === filter,
-                    )}
-                    bikes={bs}
-                  />
+                  {fromLogs(<OdometerChart logs={shownLogs} bikes={bs} />)}
                 </Panel>
                 <Panel title="Services per month">
-                  <MonthChart
-                    logs={logs.filter(
-                      (l) => !filter || l.motorcycleId === filter,
-                    )}
-                  />
+                  {fromLogs(<MonthChart logs={shownLogs} />)}
                 </Panel>
               </div>
               <Panel>
                 <div className="mb-4 flex flex-wrap items-end gap-3">
-                  <div className="w-40">
+                  <div className="grid max-w-44 min-w-32 flex-1 gap-1.5">
                     <Label>Bike</Label>
                     {selectBike}
                   </div>
-                  <div className="w-48">
+                  <div className="grid max-w-56 min-w-32 flex-1 gap-1.5">
                     <Label htmlFor="task-search">Task search</Label>
                     <div className="relative min-w-0 @container">
-                      <Search className="absolute left-2 top-3 size-4 text-muted-foreground" />
+                      <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
                       <Input
                         id="task-search"
                         className="pl-8"
@@ -973,26 +1119,25 @@ export default function App() {
                       />
                     </div>
                   </div>
-                  <div>
+                  <div className="grid max-w-44 min-w-32 flex-1 gap-1.5">
                     <Label htmlFor="from">From</Label>
                     <Input
                       id="from"
-                      className="w-40"
                       type="date"
                       value={from}
                       onChange={(e) => setFrom(e.target.value)}
                     />
                   </div>
-                  <div>
+                  <div className="grid max-w-44 min-w-32 flex-1 gap-1.5">
                     <Label htmlFor="to">To</Label>
                     <Input
                       id="to"
-                      className="w-40"
                       type="date"
                       value={to}
                       onChange={(e) => setTo(e.target.value)}
                     />
                   </div>
+                  {filtering && clearHistory}
                 </div>
                 {history.isPending ? (
                   <Loading />
@@ -1002,12 +1147,35 @@ export default function App() {
                     retry={() => history.refetch()}
                   />
                 ) : (
-                  <HistoryTable logs={found!} bikes={bs} />
+                  <div
+                    className={
+                      "transition-opacity " +
+                      (history.isPlaceholderData ? "opacity-60" : "")
+                    }
+                  >
+                    <HistoryTable
+                      logs={found!}
+                      bikes={bs}
+                      empty={
+                        filtering ? (
+                          <Empty action={clearHistory}>
+                            No service records match these filters.
+                          </Empty>
+                        ) : (
+                          <Empty icon={BookOpen}>
+                            No services logged yet. Log one and it appears here.
+                          </Empty>
+                        )
+                      }
+                    />
+                  </div>
                 )}
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="text-xs">
-                    Date range filters loaded records. Records cannot be edited
-                    or deleted.
+                    {history.hasNextPage && (from || to)
+                      ? "The dates filter only the records loaded so far. "
+                      : ""}
+                    Records can’t be edited or deleted.
                   </p>
                   {loadMore}
                 </div>
@@ -1023,12 +1191,9 @@ export default function App() {
               ) : serverPage ? (
                 header(
                   "Home server",
-                  <Button asChild variant="outline">
-                    <Link to="/settings">
-                      <ArrowLeft />
-                      Settings
-                    </Link>
-                  </Button>,
+                  undefined,
+                  undefined,
+                  { to: "/settings", label: "Back to Settings" },
                 )
               ) : (
                 header("Settings")
@@ -1049,6 +1214,7 @@ export default function App() {
               ) : (
                 profile.data && (
                   <Preferences
+                    page={parts[2]}
                     profile={profile.data}
                     theme={theme}
                     onTheme={toggleTheme}
@@ -1063,9 +1229,18 @@ export default function App() {
               ) : (
                 header("Page not found")
               )}
-              <Button asChild>
-                <Link to="/dashboard">Back to Dashboard</Link>
-              </Button>
+              <Panel>
+                <Empty
+                  icon={Compass}
+                  action={
+                    <Button asChild>
+                      <Link to="/dashboard">Back to Dashboard</Link>
+                    </Button>
+                  }
+                >
+                  Nothing lives at this address. The link may be old or mistyped.
+                </Empty>
+              </Panel>
             </>
           )}
         </main>
@@ -1135,6 +1310,19 @@ export default function App() {
             }
           </Overlay>
         )}
+        <Toaster
+          position={phone ? "top-center" : "bottom-right"}
+          mobileOffset={{ top: "calc(16px + var(--safe-top))" }}
+          style={
+            {
+              "--normal-bg": "var(--popover)",
+              "--normal-text": "var(--popover-foreground)",
+              "--normal-border": "var(--border)",
+              "--border-radius": "var(--radius)",
+              fontFamily: "var(--font-sans)",
+            } as CSSProperties
+          }
+        />
       </div>
     </TooltipProvider>
   );
@@ -1241,17 +1429,16 @@ function EditorForm({
     }) => request(path, method, body),
     onSuccess: () => {
       qc.invalidateQueries();
-      toast.success("Workshop record saved");
+      toast.success(
+        {
+          bike: "Bike saved",
+          schedule: "Schedule saved",
+          log: "Service logged",
+          mileage: "Mileage updated",
+        }[editor.kind],
+      );
       close();
     },
-    onError: (e) =>
-      toast.error(e.message, {
-        action: {
-          label: "Retry",
-          onClick: () =>
-            mutation.variables && mutation.mutate(mutation.variables),
-        },
-      }),
   });
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

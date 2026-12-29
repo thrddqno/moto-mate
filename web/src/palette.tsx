@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Command } from "cmdk";
-import { Search as CommandIcon } from "lucide-react";
+import {
+  Bike,
+  Gauge,
+  Search as CommandIcon,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +15,8 @@ import {
   DialogDescription,
 } from "./components/ui/dialog";
 import { Button } from "./components/ui/button";
+import { destinations } from "./destinations";
+import { settingsPages } from "./settings-pages";
 import type { Motorcycle, Schedule, DashboardItem } from "./types";
 export function PaletteButton({
   bikes,
@@ -44,6 +52,44 @@ export function PaletteButton({
     show(false);
     fn();
   };
+  const page = (name: string, path: string, icon: LucideIcon) => ({
+    id: path,
+    name,
+    icon,
+    go: () => navigate(path),
+  });
+  const groups = [
+    {
+      heading: "Record",
+      items: [
+        {
+          id: "log",
+          name: "Log service",
+          icon: Wrench,
+          go: () => open({ kind: "log" }),
+        },
+        {
+          id: "mileage",
+          name: "Update mileage",
+          icon: Gauge,
+          go: () => open({ kind: "mileage" }),
+        },
+      ],
+    },
+    {
+      heading: "Go to",
+      items: [
+        ...destinations.map(([path, name, icon]) => page(name, path, icon)),
+        ...bikes.map((b) => page(b.name, "/bikes/" + b.id, Bike)),
+      ],
+    },
+    {
+      heading: "Settings",
+      items: settingsPages.map((p) =>
+        page(p.title, "/settings/" + p.id, p.icon),
+      ),
+    },
+  ];
   return (
     <>
       <Button
@@ -51,17 +97,18 @@ export function PaletteButton({
         size={collapsed ? "icon" : "default"}
         className={
           collapsed
-            ? ""
+            ? "w-full text-muted-foreground"
             : "w-full justify-start gap-3 px-3 text-muted-foreground"
         }
         aria-label="Open command palette (Ctrl or Command K)"
+        title={collapsed ? "Quick actions (Ctrl K)" : undefined}
         onClick={() => show(true)}
       >
         <CommandIcon className="size-4" />
         {!collapsed && (
           <>
             <span>Quick actions</span>
-            <kbd className="ml-auto text-[11px]">Ctrl K</kbd>
+            <kbd className="ml-auto rounded-sm border px-1.5 font-sans text-xs">Ctrl K</kbd>
           </>
         )}
       </Button>
@@ -75,37 +122,30 @@ export function PaletteButton({
             <Command.Input
               aria-label="Search commands"
               placeholder="Search pages, bikes, actions…"
-              className="my-2 h-11 w-full rounded border bg-background px-3 outline-none"
+              className="my-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-ring"
             />
-            <Command.List className="max-h-80 overflow-y-auto">
+            <Command.List className="max-h-96 overflow-y-auto">
               <Command.Empty className="p-3 text-muted-foreground">
                 No matching commands.
               </Command.Empty>
-              {[
-                ["Dashboard", "/dashboard"],
-                ["Garage", "/bikes"],
-                ["History", "/history"],
-                ["Settings", "/settings"],
-                ...bikes.map((b) => [b.name, "/bikes/" + b.id]),
-              ].map(([name, path]) => (
-                <Command.Item
-                  key={path}
-                  onSelect={() => run(() => navigate(path))}
-                  className="cursor-pointer rounded px-3 py-2 data-[selected=true]:bg-secondary"
+              {groups.map(({ heading, items }) => (
+                <Command.Group
+                  key={heading}
+                  heading={heading}
+                  className="**:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-3 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-muted-foreground"
                 >
-                  {name}
-                </Command.Item>
-              ))}
-              {["log", "mileage"].map((kind) => (
-                <Command.Item
-                  key={kind}
-                  onSelect={() =>
-                    run(() => open({ kind: kind as "log" | "mileage" }))
-                  }
-                  className="cursor-pointer rounded px-3 py-2 data-[selected=true]:bg-secondary"
-                >
-                  {kind === "log" ? "Log service" : "Update mileage"}
-                </Command.Item>
+                  {items.map(({ id, name, icon: Icon, go }) => (
+                    <Command.Item
+                      key={id}
+                      value={name + " " + id}
+                      onSelect={() => run(go)}
+                      className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-accent"
+                    >
+                      <Icon className="size-4 text-muted-foreground" />
+                      <span className="truncate">{name}</span>
+                    </Command.Item>
+                  ))}
+                </Command.Group>
               ))}
             </Command.List>
           </Command>

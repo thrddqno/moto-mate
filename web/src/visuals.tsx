@@ -1,11 +1,10 @@
 import { used, remainder, statusColor, groupVisits } from "./display";
 
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import NumberFlow from "@number-flow/react";
 import { Link } from "react-router-dom";
 import {
   Tooltip,
-  TooltipProvider,
   TooltipTrigger,
   TooltipContent,
 } from "./components/ui/tooltip";
@@ -51,9 +50,11 @@ export function Headline({ value }: { value: number | null | undefined }) {
 }
 export function Runway({
   items,
+  showBike,
   onLog,
 }: {
   items: DashboardItem[];
+  showBike: boolean;
   onLog: (i: DashboardItem) => void;
 }) {
   return (
@@ -62,15 +63,26 @@ export function Runway({
         const rows = items.filter((i) => i.status === status);
         return rows.length ? (
           <div key={status}>
-            <div className="flex items-center justify-between border-b bg-muted/50 px-2 py-1.5">
+            <div className="flex items-center justify-between rounded-md bg-muted/50 px-2 py-1.5">
               <Status value={status} />
               <span className="text-sm text-muted-foreground">
                 {rows.length}
               </span>
             </div>
-            {rows.map((i) => (
-              <RunwayRow key={i.scheduleId} item={i} onClick={() => onLog(i)} />
-            ))}
+            <div className="divide-y">
+              {rows.map((i) => (
+                <RunwayRow
+                  key={i.scheduleId}
+                  item={i}
+                  detail={
+                    showBike && (
+                      <p className="truncate text-sm">{i.motorcycleName}</p>
+                    )
+                  }
+                  onClick={() => onLog(i)}
+                />
+              ))}
+            </div>
           </div>
         ) : null;
       })}
@@ -79,9 +91,12 @@ export function Runway({
 }
 export function RunwayRow({
   item: i,
+  detail,
   onClick,
 }: {
   item: DashboardItem;
+  /** A second line below the task. */
+  detail?: ReactNode;
   onClick: () => void;
 }) {
   const dims = [
@@ -111,18 +126,16 @@ export function RunwayRow({
   return (
     <button
       onClick={onClick}
-      className="grid min-h-14 w-full grid-cols-[minmax(100px,1fr)_minmax(120px,1fr)_135px] items-center gap-3 border-b px-2 py-2 text-left hover:bg-muted/70 max-sm:grid-cols-[1fr_auto]"
+      title="Log this service"
+      className="grid min-h-13 w-full grid-cols-[minmax(100px,1fr)_minmax(120px,1fr)_auto] items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:-outline-offset-2"
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-2 max-sm:flex-col max-sm:items-start max-sm:gap-0">
-          <h3 className="min-w-0 truncate" title={i.templateName}>
-            {i.templateName}
-          </h3>
-          <Status value={i.status} />
-        </div>
-        <p className="truncate text-sm">{i.motorcycleName}</p>
+        <h3 className="truncate" title={i.templateName}>
+          {i.templateName}
+        </h3>
+        {detail}
       </div>
-      <div className="grid gap-1 max-sm:col-span-2 max-sm:row-start-2">
+      <div className="grid gap-1">
         {dims.map((d, index) => (
           <div key={d.unit}>
             <div className="flex items-center gap-2">
@@ -153,7 +166,7 @@ export function RunwayRow({
                 />
                 {d.interval && (
                   <span
-                    title="Dashboard reference: 1,000 km / 7 days"
+                    title={"Mark: " + number(d.threshold) + " " + d.unit + " to go"}
                     className="absolute -top-1 h-3.5 w-px bg-foreground/70"
                     style={{
                       left:
@@ -172,7 +185,7 @@ export function RunwayRow({
             .join(" · ")}
         </p>
       </div>
-      <div className="text-right">
+      <div className="min-w-[118px] text-right whitespace-nowrap">
         {dims.map((d, index) => (
           <p
             key={d.unit}
@@ -183,15 +196,6 @@ export function RunwayRow({
             }
           >
             {remainder(d.remaining!, d.unit)}
-            {dims.length === 2 && scores[index] === max && (
-              <span
-                className="ml-1 text-xs"
-                title="Limiting by interval used"
-                aria-label="Limiting by interval used"
-              >
-                limiting
-              </span>
-            )}
           </p>
         ))}
       </div>
@@ -206,17 +210,19 @@ export function StatusSplit({ items }: { items: DashboardItem[] }) {
         role="group"
         aria-label="Schedule status distribution"
       >
-        {["OVERDUE", "DUE_SOON", "UPCOMING"].map((s) => (
-          <span
-            key={s}
-            style={{
-              flex: items.filter((i) => i.status === s).length,
-              background: statusColor(s),
-              borderRight:
-                s === "OVERDUE" ? "4px solid var(--foreground)" : undefined,
-            }}
-          />
-        ))}
+        {["OVERDUE", "DUE_SOON", "UPCOMING"]
+          .filter((s) => items.some((i) => i.status === s))
+          .map((s) => (
+            <span
+              key={s}
+              style={{
+                flex: items.filter((i) => i.status === s).length,
+                background: statusColor(s),
+                borderRight:
+                  s === "OVERDUE" ? "4px solid var(--foreground)" : undefined,
+              }}
+            />
+          ))}
       </div>
       <div className="flex flex-wrap justify-between gap-2">
         {["OVERDUE", "DUE_SOON", "UPCOMING"].map((s) => (
@@ -229,6 +235,51 @@ export function StatusSplit({ items }: { items: DashboardItem[] }) {
     </>
   );
 }
+/** Charts are drawn at their real width, so their text keeps its size. */
+function useWidth() {
+  const [width, setWidth] = useState(340);
+  const ref = useCallback((box: HTMLDivElement | null) => {
+    if (!box) return;
+    const seen = new ResizeObserver(([e]) =>
+      setWidth(Math.max(200, Math.round(e.contentRect.width))),
+    );
+    seen.observe(box);
+    return () => seen.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+const axisText = { fontSize: 13, fill: "var(--muted-foreground)" };
+/** A chart column that tells its value on hover and focus. */
+function Mark({
+  x,
+  width,
+  height,
+  label,
+  children,
+}: {
+  x: number;
+  width: number;
+  height: number;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <g className="group">
+      {children}
+      <foreignObject x={x} y="0" width={width} height={height}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              aria-label={label}
+              className="block h-full w-full cursor-default rounded-sm focus-visible:-outline-offset-2"
+            />
+          </TooltipTrigger>
+          <TooltipContent>{label}</TooltipContent>
+        </Tooltip>
+      </foreignObject>
+    </g>
+  );
+}
 export function OdometerChart({
   logs,
   bikes,
@@ -239,129 +290,122 @@ export function OdometerChart({
   const groups = bikes
     .map((b) => ({
       b,
-      rows: logs
-        .filter((l) => l.motorcycleId === b.id)
+      // Tasks done in one visit share a reading.
+      rows: groupVisits(logs.filter((l) => l.motorcycleId === b.id))
+        .map(([l]) => l)
         .sort((a, b) => a.dateOfService.localeCompare(b.dateOfService)),
     }))
     .filter((x) => x.rows.length);
-  if (!groups.length)
-    return (
-      <Empty action={<Link to="/history">View history</Link>}>
-        No service odometer readings yet.
-      </Empty>
-    );
+  if (!groups.length) return <Empty>No service odometer readings yet.</Empty>;
   return (
     <div className="space-y-3">
-      {groups.map(({ b, rows }) => {
-        const min = Math.min(...rows.map((r) => r.mileageAtService)),
-          max = Math.max(...rows.map((r) => r.mileageAtService));
-        const start = Date.parse(rows[0].dateOfService),
-          end = Date.parse(rows.at(-1)!.dateOfService);
-        const points = rows
-          .map((r) =>
-            [
-              42 +
-                ((Date.parse(r.dateOfService) - start) /
-                  Math.max(1, end - start)) *
-                  270,
-              85 - ((r.mileageAtService - min) / Math.max(1, max - min)) * 60,
-            ].join(","),
-          )
-          .join(" ");
-        return (
-          <div key={b.id}>
-            <div className="flex justify-between text-sm">
-              <span>{b.name}</span>
-              <span className="text-muted-foreground">km at service</span>
-            </div>
-            <div className="min-w-0 w-full">
-              <svg
-                viewBox="0 0 340 115"
-                className="block h-auto w-full min-w-0 max-w-full"
-                role="group"
-                aria-label={
-                  b.name +
-                  ": " +
-                  number(min) +
-                  " to " +
-                  number(max) +
-                  " km at service from " +
-                  date(rows[0].dateOfService) +
-                  " to " +
-                  date(rows.at(-1)!.dateOfService)
-                }
-              >
-                <path d="M42 15V90H320" fill="none" stroke="var(--border)" />
-                <text x="0" y="24" fill="var(--muted-foreground)" fontSize="13">
-                  {number(max)}
-                </text>
-                <text x="0" y="88" fill="var(--muted-foreground)" fontSize="13">
-                  {number(min)}
-                </text>
-                <polyline
-                  points={points}
-                  fill="none"
-                  stroke="var(--primary)"
-                  strokeWidth="2"
-                />
-                {points.split(" ").map((p, index) => (
-                  <foreignObject
-                    key={index}
-                    x={Number(p.split(",")[0]) - 6}
-                    y={Number(p.split(",")[1]) - 6}
-                    width="12"
-                    height="12"
-                  >
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            aria-label={
-                              date(rows[index].dateOfService) +
-                              ": " +
-                              number(rows[index].mileageAtService) +
-                              " km"
-                            }
-                            className="block size-3 rounded-full bg-primary"
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {date(rows[index].dateOfService)} ·{" "}
-                          {number(rows[index].mileageAtService)} km
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </foreignObject>
-                ))}
-                <text
-                  x="42"
-                  y="110"
-                  fontSize="13"
-                  fill="var(--muted-foreground)"
-                >
-                  {date(rows[0].dateOfService)}
-                </text>
-                <text
-                  x="320"
-                  y="110"
-                  textAnchor="end"
-                  fontSize="13"
-                  fill="var(--muted-foreground)"
-                >
-                  {date(rows.at(-1)!.dateOfService)}
-                </text>
-              </svg>
-            </div>
-
-            <p className="text-xs">
-              Service readings only; not a complete riding timeline.
-            </p>
-          </div>
-        );
-      })}
+      {groups.map(({ b, rows }) => (
+        <OdometerLine key={b.id} bike={b} rows={rows} />
+      ))}
+      <p className="text-xs">
+        Service readings only; not a complete riding timeline.
+      </p>
     </div>
   );
 }
+function OdometerLine({ bike: b, rows }: { bike: Motorcycle; rows: ServiceLog[] }) {
+  const [box, width] = useWidth(),
+    readings = rows.map((r) => r.mileageAtService),
+    min = Math.min(...readings),
+    max = Math.max(...readings),
+    first = rows[0].dateOfService,
+    last = rows.at(-1)!.dateOfService,
+    left = 52,
+    right = width - 8,
+    start = Date.parse(first),
+    span = Math.max(1, Date.parse(last) - start);
+  const points = rows.map((r) => ({
+    x: left + ((Date.parse(r.dateOfService) - start) / span) * (right - left),
+    y: 88 - ((r.mileageAtService - min) / Math.max(1, max - min)) * 68,
+    label: date(r.dateOfService) + ": " + number(r.mileageAtService) + " km",
+  }));
+  return (
+    <div>
+      <div className="flex justify-between gap-3 text-sm">
+        <span className="min-w-0 truncate">{b.name}</span>
+        <span className="shrink-0 text-muted-foreground">km at service</span>
+      </div>
+      <div ref={box} className="w-full min-w-0">
+        <svg
+          data-chart
+          viewBox={"0 0 " + width + " 116"}
+          className="block h-auto w-full max-w-full min-w-0"
+          role="group"
+          aria-label={
+            b.name +
+            ": " +
+            number(min) +
+            " to " +
+            number(max) +
+            " km at service from " +
+            date(first) +
+            " to " +
+            date(last)
+          }
+        >
+          <path
+            d={`M${left - 10} 10V96H${width}`}
+            fill="none"
+            stroke="var(--border)"
+          />
+          <text x="0" y="24" {...axisText}>
+            {number(max)}
+          </text>
+          {min < max && (
+            <text x="0" y="92" {...axisText}>
+              {number(min)}
+            </text>
+          )}
+          <polyline
+            points={points.map((p) => p.x + "," + p.y).join(" ")}
+            fill="none"
+            stroke="var(--primary)"
+            strokeWidth="2"
+          />
+          {points.map((p, i) => {
+            const from = i ? (points[i - 1].x + p.x) / 2 : p.x - 8,
+              to = points[i + 1] ? (p.x + points[i + 1].x) / 2 : p.x + 8;
+            return (
+              <Mark
+                key={i}
+                x={from}
+                width={to - from}
+                height={96}
+                label={p.label}
+              >
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r="4"
+                  className="fill-primary stroke-primary stroke-0 transition-[stroke-width] group-focus-within:stroke-4 group-hover:stroke-4"
+                />
+              </Mark>
+            );
+          })}
+          <text x={left - 10} y="112" {...axisText}>
+            {date(first)}
+          </text>
+          {first !== last && (
+            <text x={width} y="112" textAnchor="end" {...axisText}>
+              {date(last)}
+            </text>
+          )}
+        </svg>
+      </div>
+    </div>
+  );
+}
+const monthName = (month: string) =>
+  new Date(month + "-01T12:00:00Z").toLocaleString("en-PH", {
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Manila",
+  });
 export function MonthChart({
   logs,
   spend = false,
@@ -369,7 +413,8 @@ export function MonthChart({
   logs: ServiceLog[];
   spend?: boolean;
 }) {
-  const now = today().slice(0, 7),
+  const [box, width] = useWidth(),
+    now = today().slice(0, 7),
     months = Array.from({ length: 12 }, (_, i) => {
       const d = new Date(now + "-01T12:00:00Z");
       d.setUTCMonth(d.getUTCMonth() - 11 + i);
@@ -383,7 +428,12 @@ export function MonthChart({
         .reduce((a, l) => a + (spend ? Number(l.cost) : 1), 0),
     ),
     max = Math.max(...values, 1),
-    missing = logs.filter((l) => l.cost == null).length;
+    missing = logs.filter((l) => l.cost == null).length,
+    step = width / 12,
+    bar = Math.min(36, step * 0.62),
+    amount = (v: number) =>
+      spend ? money(v) : number(v) + (v === 1 ? " service" : " services");
+  if (!logs.length && !spend) return <Empty>No services logged yet.</Empty>;
   if (spend && !logs.some((l) => l.cost != null))
     return (
       <p>
@@ -393,90 +443,65 @@ export function MonthChart({
     );
   return (
     <>
-      <div className="min-w-0 w-full">
+      <div ref={box} className="w-full min-w-0">
         <svg
-          viewBox="0 0 340 110"
+          data-chart
+          viewBox={"0 0 " + width + " 116"}
           role="group"
           aria-label={
             (spend ? "Monthly spending PHP" : "Services per month") +
             ", " +
-            months[0] +
+            monthName(months[0]) +
             " to " +
-            now +
+            monthName(now) +
             ". " +
-            values
-              .map((v, i) => months[i] + ": " + (spend ? money(v) : number(v)))
-              .join("; ")
+            values.map((v, i) => monthName(months[i]) + ": " + amount(v)).join("; ")
           }
-          className="block h-auto w-full min-w-0 max-w-full"
+          className="block h-auto w-full max-w-full min-w-0"
         >
-          <text x="0" y="12" fontSize="13" fill="var(--muted-foreground)">
+          <text x="0" y="12" {...axisText}>
             {spend ? "PHP" : "Services"} · max {number(max)}
           </text>
           {values.map((v, i) => (
-            <g key={i}>
+            <Mark
+              key={i}
+              x={i * step}
+              width={step}
+              height={96}
+              label={
+                monthName(months[i]) +
+                ": " +
+                amount(v) +
+                (months[i] === now ? ", to date" : "")
+              }
+            >
               <rect
-                x={i * 27 + 14}
-                y={80 - (v / max) * 58}
-                width="17"
-                height={(v / max) * 58}
-                rx="2"
-                fill="var(--primary)"
+                x={i * step + (step - bar) / 2}
+                y={95 - (v / max) * 72}
+                width={bar}
+                height={(v / max) * 72}
+                rx="3"
+                className="fill-primary transition-opacity group-focus-within:opacity-75 group-hover:opacity-75"
               />
-              <foreignObject x={i * 27 + 14} y="20" width="17" height="60">
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        className="block h-full w-full"
-                        aria-label={
-                          months[i] +
-                          ": " +
-                          (spend ? money(v) : v + " services")
-                        }
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {months[i]}: {spend ? money(v) : v + " services"}
-                      {months[i] === now ? " · to date" : ""}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </foreignObject>
-            </g>
+            </Mark>
           ))}
-          <path d="M10 81H335" stroke="var(--border)" />
-          <text x="10" y="103" fontSize="13" fill="var(--muted-foreground)">
-            {new Date(months[0] + "-01T12:00:00Z").toLocaleString("en-PH", {
-              month: "short",
-              timeZone: "Asia/Manila",
-            }) +
-              " " +
-              months[0].slice(0, 4)}
+          <path d={`M0 96H${width}`} stroke="var(--border)" />
+          <text x="0" y="112" {...axisText}>
+            {monthName(months[0])}
           </text>
-          <text
-            x="335"
-            y="103"
-            textAnchor="end"
-            fontSize="13"
-            fill="var(--muted-foreground)"
-          >
-            {new Date(now + "-01T12:00:00Z").toLocaleString("en-PH", {
-              month: "short",
-              timeZone: "Asia/Manila",
-            }) + " to date"}
+          <text x={width} y="112" textAnchor="end" {...axisText}>
+            {monthName(now)} to date
           </text>
         </svg>
       </div>
-
-      <p className="text-xs">
+      <p className="mt-1 text-xs">
         {spend
           ? money(values.reduce((a, b) => a + b, 0)) +
             " recorded; " +
             missing +
-            " records lack cost."
-          : number(values.reduce((a, b) => a + b, 0)) +
-            " services in loaded history over the last 12 months."}
+            (missing === 1 ? " record has no cost." : " records have no cost.")
+          : amount(values.reduce((a, b) => a + b, 0)) +
+            " in the last 12 months."}
       </p>
     </>
   );
@@ -548,9 +573,11 @@ export function Recent({
 export function BikeOdometer({ bike }: { bike: Motorcycle }) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between">
-        <h3>{bike.name}</h3>
-        <Badge variant="secondary">{bike.licensePlate || "Plate —"}</Badge>
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 break-words">{bike.name}</h3>
+        {bike.licensePlate && (
+          <Badge variant="secondary">{bike.licensePlate}</Badge>
+        )}
       </div>
       <div>
         <Headline value={bike.currentMileage} />

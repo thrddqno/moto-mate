@@ -5,7 +5,8 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full min-w-0 overflow-x-auto"
+      // Wide screens fit every column, and a scrolling box would stop headers from sticking to the page.
+      className="relative w-full min-w-0 overflow-x-auto xl:overflow-visible"
     >
       <table
         data-slot="table"
