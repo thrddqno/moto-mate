@@ -1311,6 +1311,10 @@ export default function App() {
           </Overlay>
         )}
         <Toaster
+          expand={isApp}
+          toastOptions={{
+            classNames: { description: "text-muted-foreground!" },
+          }}
           position={phone ? "top-center" : "bottom-right"}
           mobileOffset={{ top: "calc(16px + var(--safe-top))" }}
           style={
