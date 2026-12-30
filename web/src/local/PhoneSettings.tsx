@@ -145,7 +145,7 @@ export function HomeServer() {
     [discarding, setDiscarding] = useState<number | null>(null);
   const sync = useMutation({
     mutationFn: syncNow,
-    onSuccess: () => toast.success("Synced"),
+    onSuccess: () => toast.success("Synced", { id: "sync" }),
     onSettled: () => phone.refetch(),
   });
   const discard = useMutation({

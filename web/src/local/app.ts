@@ -19,6 +19,7 @@ export function phoneStore() {
     const store = new Store(db);
     store.onChange = () => {
       void afterChange(store);
+      saved = true;
       void sync();
     };
     return store;
@@ -67,6 +68,9 @@ async function prepareForClosing(store: Store) {
 let client: QueryClient | undefined;
 let running: Promise<void> | undefined;
 let again = false;
+/** A save is waiting to have its sync shown. Attempts nobody asked for only report success. */
+let saved = false;
+const progress = { id: "sync" };
 /** Resolves once synced; rejects with the reason when the server cannot be used. */
 export function syncNow(): Promise<void> {
   if (running) {
@@ -75,11 +79,28 @@ export function syncNow(): Promise<void> {
   }
   running = (async () => {
     const store = await phoneStore();
+    let show = false,
+      sent = 0;
     try {
       do {
         again = false;
-        const result = await syncOnce(store, send);
+        show ||= saved;
+        saved = false;
+        sent = 0;
+        const result = await syncOnce(store, (url, token, ops) => {
+          sent += ops.length;
+          if (show && ops.length)
+            toast.loading(
+              ops.length === 1
+                ? "Syncing 1 change…"
+                : `Syncing ${ops.length} changes…`,
+              { ...progress, description: undefined },
+            );
+          return send(url, token, ops);
+        });
         if (!result) return;
+        if (result.rejected) toast.dismiss(progress.id);
+        else if (sent) toast.success("Synced", progress);
         if (result.superseded)
           toast.info(
             "A newer change on the server replaced one from this phone",
@@ -87,6 +108,13 @@ export function syncNow(): Promise<void> {
         if (result.rejected)
           toast.error("Some changes could not sync. See Settings.");
       } while (again);
+    } catch (e) {
+      if (show && sent)
+        toast.warning("Saved on this phone, not synced yet", {
+          ...progress,
+          description: (e as Error).message,
+        });
+      throw e;
     } finally {
       await afterChange(store);
       await client?.invalidateQueries();
@@ -101,7 +129,7 @@ export function syncNow(): Promise<void> {
   });
   return running;
 }
-/** Being away from home is normal, so automatic attempts fail quietly. */
+/** Being away from home is normal, so only a save says that it is still waiting. */
 const sync = () => syncNow().catch(() => {});
 
 /** The status bar icons must contrast with the theme chosen in the app, not the system one. */
