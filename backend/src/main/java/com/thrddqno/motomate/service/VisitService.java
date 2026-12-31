@@ -101,7 +101,7 @@ public class VisitService {
                     throw new ResourceNotFoundException("Service log not found");
                 }
                 if (log.getDeletedAt() != null && !change.force()) {
-                    throw new ConflictException("A service of this visit was deleted on another device", toResponse(visit));
+                    throw new ConflictException("A service of this visit was deleted on another device", null);
                 }
                 touched.add(log.getSchedule());
                 if (log.getDeletedAt() == null && log.getVisitId() != null && !log.getVisitId().equals(visit.getId())) {
