@@ -1,6 +1,6 @@
 # Moto Mate UX plan
 
-Status: approved with changes, 31 December 2026. Only Phase 1a is approved for building. Work pauses after 1c.
+Status: approved with changes, 31 December 2026. All phases are approved for building; nothing is merged or deployed yet.
 
 This repository is public, so this plan contains no plates, real records, addresses or tokens. Every number in an example is fictional.
 
@@ -826,7 +826,7 @@ Rejected:
 
 ## 8. Build plan
 
-Each release below is usable alone. **Work pauses after 1c; Phase 2 starts only when you ask.** Order within every release: **back up, server, site, then phone app** (S3).
+Each release below is usable alone. Order within every release: **back up, server, site, then phone app** (S3).
 
 ### Backup, before any migration or permanent deletion
 
@@ -894,6 +894,12 @@ In this order, because each protects the next:
 - The previous phone app still syncs with the new server.
 
 **1c, edit and delete, odometer warnings**
+
+Built on 31 December 2026, not yet deployed. Differences from the plan:
+
+- Correcting a mistyped reading also moves tasks that started counting from it.
+- The odometer field starts empty with the last reading below it. The service form fills it in only when the odometer was read today.
+- A conflict is shown in the phone's sync settings. Home lists it from Phase 3a.
 
 - Migration `V12`: `updated_at` on `service_logs`.
 - Edit and delete for services and readings, with recalculation, the conflict rules in section 6, and the odometer warnings. In today's layout: History rows open an edit form, and the odometer form lists recent readings.
