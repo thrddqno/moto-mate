@@ -325,7 +325,7 @@ Bike switcher. With one bike, the name is plain text and nothing opens:
 │ [Log fuel] [Service] [Odo.]  │  56px high, above the tab bar
 ```
 
-**Several overdue.** Every overdue item is listed, worst first by share of its interval. Due-soon items stop at three.
+**Several overdue.** Every overdue item is listed, worst first. Due-soon items stop at three.
 
 ```
 │ 14,250 km · read today       │
@@ -653,6 +653,8 @@ For each limit a task has: *km left* = next due km − current odometer. *Days l
 | Paused | Switched off. Never counted. |
 
 Percentages round down to whole km. The first limit shown is the one with the smaller share of its interval left. Home, Maintenance, reminders, the widget and the switcher all use this.
+
+Tasks go by status, then by what comes up soonest, counting 20 km as a day (`byUrgency`). The service form goes by the figures it shows: km left, then days left (`byLeft`). Both went by share of the interval at first, which named the wrong task as next.
 
 **The two settings are already shared.** They are stored per owner on the server (`users.reminder_threshold_percent` and `reminder_threshold_days`). The phone keeps a copy, queues a change as `UPDATE_NOTIFICATION_SETTINGS`, and takes the server's values with each snapshot. The two can differ only while a change waits to sync; the newer change then wins. Nothing needs to move in 1b. The daily reminder on/off switch is stored per phone, which is right, because it concerns that phone's notifications.
 

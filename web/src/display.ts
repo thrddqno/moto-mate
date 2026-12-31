@@ -123,14 +123,17 @@ export function limits(i: DashboardItem) {
     .flatMap(({ left, ...d }) => (left == null ? [] : [{ left, ...d }]))
     .sort((a, b) => a.left / a.interval - b.left / b.interval);
 }
+// shortcut: one riding pace for every bike, only to order km against days. Work it out per bike if the order looks wrong.
+const kmPerDay = 20;
+/** What is due first, then what comes up soonest. */
 export const byUrgency = (a: DashboardItem, b: DashboardItem) => {
-  const share = (i: DashboardItem) => {
+  const daysLeft = (i: DashboardItem) => {
     const [d] = limits(i);
-    return d ? d.left / d.interval : Infinity;
+    return d ? d.left / (d.unit === "km" ? kmPerDay : 1) : Number.MAX_VALUE;
   };
   return (
     statuses.indexOf(a.status) - statuses.indexOf(b.status) ||
-    share(a) - share(b)
+    daysLeft(a) - daysLeft(b)
   );
 };
 /** By the figure shown: what is due first, then kilometres left, then days left. */

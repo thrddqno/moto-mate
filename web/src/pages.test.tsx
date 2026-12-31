@@ -252,6 +252,18 @@ it("Home: does not claim when a reading from an earlier version was made", async
   expect(await screen.findByText("Date of reading unknown")).toBeTruthy();
   expect(screen.queryByText("Read today")).toBeNull();
 });
+it("Home: next is what comes up soonest, not what has the smallest share left", async () => {
+  data.items = [
+    item({ ...task("spark", "Spark Plug"), intervalMileage: 10000 }, 1791),
+    item({ ...oil, intervalMileage: 1700 }, 652),
+  ];
+  visit("/home");
+  expect(await screen.findByText(/652 km left, at/)).toBeTruthy();
+  cleanup();
+  data.items.push(item(task("lto", "Registration"), null, 17));
+  visit("/home");
+  expect(await screen.findByText(/17 days left/)).toBeTruthy();
+});
 it("Log service: lists tasks by what is left, not by the share of it", async () => {
   const names = [
       "Spark Plug",
