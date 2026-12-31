@@ -957,6 +957,12 @@ Built on 31 December 2026, not yet deployed. Differences from the plan:
 - Each of the eight Home states is shown in a test with fixed data.
 - On a 412 px screen, one overdue item and all three actions are visible without scrolling.
 
+*As built.*
+- Migration `V13`. Fill-ups are listed under Fuel & costs, not in History, which is about services and readings.
+- A draft keeps the ID its entry will get, so a save whose answer was lost can be repeated after a restart without adding a second entry.
+- Changing the bike inside a form takes along what was typed.
+- The service form has drafts and Undo too. Its several-tasks version comes in 3b.
+
 **3b, service visits**
 
 - The visit form with saved drafts, and "Log these together" on Home.
