@@ -7,5 +7,6 @@ public record HistoryResponse(
         List<MotorcycleResponse> removedBikes,
         List<ServiceLogResponse> serviceLogs,
         List<OdometerReadingResponse> readings,
-        List<FuelFillResponse> fuel) {
+        List<FuelFillResponse> fuel,
+        List<VisitResponse> visits) {
 }

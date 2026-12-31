@@ -209,7 +209,7 @@ class SyncIntegrationTest {
     /** Every row of the conflict table, with the phone and the site each in both roles. */
     @Test
     void deletingAnEntryChangedElsewhereAsksFirst() throws Exception {
-        for (String kind : List.of("LOG", "READING", "FUEL")) {
+        for (String kind : List.of("LOG", "READING", "FUEL", "VISIT")) {
             String id = UUID.randomUUID().toString();
             String opened = updatedAt(sync(entry("SAVE_" + kind, id, 1500, "")), kind, id);
             // The other device edits it after this one opened it.
@@ -236,7 +236,7 @@ class SyncIntegrationTest {
 
     @Test
     void aDeletedEntryComesBackOnlyWhenAskedFor() throws Exception {
-        for (String kind : List.of("LOG", "READING", "FUEL")) {
+        for (String kind : List.of("LOG", "READING", "FUEL", "VISIT")) {
             String id = UUID.randomUUID().toString();
             String create = entry("SAVE_" + kind, id, 1500, "");
             String base = updatedAt(sync(create), kind, id);
@@ -313,6 +313,77 @@ class SyncIntegrationTest {
         }
     }
 
+    @Test
+    void aVisitSavesItsServicesTogetherAndOtherWorkAffectsNoTask() throws Exception {
+        String before = sync(), id = UUID.randomUUID().toString();
+        String a = UUID.randomUUID().toString(), b = UUID.randomUUID().toString();
+        List<String> tasks = JsonPath.read(before, "$.data.schedules[?(@.motorcycleId=='" + bike + "')].id");
+        String other = tasks.stream().filter(t -> !t.equals(oilSchedule)).findFirst().orElseThrow();
+        String save = save("SAVE_VISIT", id, visit(2000, "\"services\":[" + service(a, oilSchedule, "500") + "," + service(b, other, "null")
+                + "],\"total\":700"), "");
+        sync(save);
+        String json = sync(save);
+        assertEquals(1, rowsWithId(json, "VISIT", id));
+        assertEquals(id, logField(json, a, "visitId"));
+        assertEquals(id, logField(json, b, "visitId"));
+        assertEquals(700.0, ((Number) visit(json, id, "total")).doubleValue());
+        assertEquals(List.of(3700), schedule(json, "nextDueMileage"));
+        assertEquals(List.of(2000), bikeField(json, "currentMileage"));
+
+        // A total that is just the sum is not kept apart, and a service left out is removed.
+        json = sync(save("SAVE_VISIT", id, visit(2000, "\"services\":[" + service(b, other, "300") + "],\"total\":300"),
+                ",\"base\":\"" + visit(json, id, "updatedAt") + "\""));
+        assertEquals(null, visit(json, id, "total"));
+        assertEquals(0, rowsWithId(json, "LOG", a));
+        assertEquals(schedule(before, "nextDueMileage"), schedule(json, "nextDueMileage"));
+
+        String only = UUID.randomUUID().toString();
+        String after = sync(save("SAVE_VISIT", only, visit(2100, "\"otherItems\":[{\"name\":\"Puncture\",\"cost\":150}]"), ""));
+        assertEquals(List.of(2100), bikeField(after, "currentMileage"));
+        assertEquals(schedule(json, "nextDueMileage"), schedule(after, "nextDueMileage"));
+        assertEquals("REJECTED", result(sync(save("SAVE_VISIT", UUID.randomUUID().toString(), visit(1, "\"notes\":\"\""), "")), 0));
+    }
+
+    /** Changes from a phone that does not know visits. */
+    @Test
+    void servicesSavedByThemselvesKeepTheirVisitsInOrder() throws Exception {
+        String id = UUID.randomUUID().toString(), a = UUID.randomUUID().toString(), b = UUID.randomUUID().toString();
+        String json = sync(save("SAVE_VISIT", id, visit(2000, "\"services\":[" + service(a, oilSchedule, "500") + ","
+                + service(b, oilSchedule, "200") + "],\"total\":800"), ""));
+
+        // A new cost, with the same date and odometer: stays, and 100 is still not itemised.
+        json = sync(save("SAVE_LOG", a, body("LOG", 2000).replace("}", ",\"cost\":600}"), base(json, a)));
+        assertEquals(id, logField(json, a, "visitId"));
+        assertEquals(900.0, ((Number) visit(json, id, "total")).doubleValue());
+
+        // Another odometer: moves to a visit of its own.
+        json = sync(save("SAVE_LOG", a, body("LOG", 1900).replace("}", ",\"cost\":600}"), base(json, a)));
+        String own = logField(json, a, "visitId");
+        assertTrue(!own.equals(id));
+        assertEquals(300.0, ((Number) visit(json, id, "total")).doubleValue());
+        assertEquals(1900, visit(json, own, "mileage"));
+
+        // Alone in its visit now: the visit follows, and goes with it.
+        json = sync(save("SAVE_LOG", a, body("LOG", 1950), base(json, a)));
+        assertEquals(own, logField(json, a, "visitId"));
+        assertEquals(1950, visit(json, own, "mileage"));
+        String base = base(json, a);
+        json = sync(entry("DELETE_LOG", a, 0, base));
+        assertEquals(0, rowsWithId(json, "VISIT", own));
+        assertTrue(JsonPath.<List<String>>read(json, "$.data.deletedIds").contains(own));
+        assertEquals(1, rowsWithId(json, "VISIT", id));
+
+        // Restored on request, also into a visit again.
+        json = sync(save("SAVE_LOG", a, body("LOG", 1950), base + ",\"force\":true"));
+        assertEquals(1, rowsWithId(json, "VISIT", logField(json, a, "visitId")));
+        json = sync(entry("CREATE_LOG", UUID.randomUUID().toString(), 0, "").replace("\"body\":{}", "\"body\":" + body("LOG", 1960)));
+        assertEquals("APPLIED", result(json, 0));
+    }
+
+    private String base(String json, String log) {
+        return ",\"base\":\"" + updatedAt(json, "LOG", log) + "\"";
+    }
+
     private void assertRemovedBikeIn(String json, String at, String log) {
         assertEquals(1, JsonPath.<List<?>>read(json, at + "removedBikes[?(@.id=='" + bike + "')]").size());
         assertEquals(1, JsonPath.<List<?>>read(json, at + "serviceLogs[?(@.id=='" + log + "')]").size());
@@ -344,8 +415,30 @@ class SyncIntegrationTest {
             case "LOG" -> "{\"scheduleId\":\"" + oilSchedule + "\",\"dateOfService\":\"" + today + "\",\"mileageAtService\":" + km + "}";
             case "FUEL" -> "{\"mileage\":" + km + ",\"dateFilled\":\"" + today + "\",\"litres\":3.456,\"paid\":210.5,"
                     + "\"fullTank\":true,\"missedBefore\":false}";
+            case "VISIT" -> visit(km, "\"total\":900,\"services\":[{\"id\":\"" + UUID.randomUUID() + "\",\"scheduleId\":\"" + oilSchedule
+                    + "\",\"cost\":700}],\"otherItems\":[{\"name\":\"Puncture\",\"cost\":150}]");
             default -> "{\"mileage\":" + km + ",\"dateRead\":\"" + today + "\"}";
         };
+    }
+
+    private static String visit(int km, String more) {
+        return "{\"mileage\":" + km + ",\"dateOfService\":\"" + java.time.LocalDate.now() + "\"," + more + "}";
+    }
+
+    private static String service(String id, String schedule, String cost) {
+        return "{\"id\":\"" + id + "\",\"scheduleId\":\"" + schedule + "\",\"cost\":" + cost + "}";
+    }
+
+    private String save(String type, String id, String body, String extra) {
+        return entry(type, id, 1, extra).replaceFirst("\"body\":.*", java.util.regex.Matcher.quoteReplacement("\"body\":" + body + "}"));
+    }
+
+    private Object visit(String json, String id, String field) {
+        return JsonPath.<List<Object>>read(json, path("VISIT", id) + "." + field).getFirst();
+    }
+
+    private String logField(String json, String id, String field) {
+        return String.valueOf(JsonPath.<List<Object>>read(json, path("LOG", id) + "." + field).getFirst());
     }
 
     private String entry(String type, String id, int km, String extra) {
@@ -357,7 +450,7 @@ class SyncIntegrationTest {
             String method, String kind, String id, String base, boolean force, String body) throws Exception {
         var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
                         org.springframework.http.HttpMethod.valueOf(method),
-                        "/api/v1/motorcycles/" + bike + Map.of("LOG", "/logs/", "READING", "/readings/", "FUEL", "/fuel/").get(kind) + id)
+                        "/api/v1/motorcycles/" + bike + Map.of("LOG", "/logs/", "READING", "/readings/", "FUEL", "/fuel/", "VISIT", "/visits/").get(kind) + id)
                 .param("base", base).param("force", "" + force).contentType(MediaType.APPLICATION_JSON).content(body);
         return mvc.perform(request.with(csrf().asHeader()));
     }
@@ -371,7 +464,7 @@ class SyncIntegrationTest {
     }
 
     private static String path(String kind, String id) {
-        return "$.data." + Map.of("LOG", "serviceLogs", "READING", "readings", "FUEL", "fuel").getOrDefault(kind, kind) + "[?(@.id=='" + id + "')]";
+        return "$.data." + Map.of("LOG", "serviceLogs", "READING", "readings", "FUEL", "fuel", "VISIT", "visits").getOrDefault(kind, kind) + "[?(@.id=='" + id + "')]";
     }
 
     @Test
@@ -405,12 +498,16 @@ class SyncIntegrationTest {
     @Test
     void restoreAddsWhatIsMissingOnceAndNeverRevivesDeletedRecords() throws Exception {
         String log = UUID.randomUUID().toString(), kept = UUID.randomUUID().toString();
-        String phone = sync(log(log, 1, 1500), log(kept, 2, 1600), entry("SAVE_FUEL", UUID.randomUUID().toString(), 1700, ""));
+        String phone = sync(log(log, 1, 1500), log(kept, 2, 1600), entry("SAVE_FUEL", UUID.randomUUID().toString(), 1700, ""),
+                entry("SAVE_VISIT", UUID.randomUUID().toString(), 1800, ""));
         String records = "{\"motorcycles\":" + rows(phone, "motorcycles") + ",\"schedules\":" + rows(phone, "schedules")
                 + ",\"serviceLogs\":" + rows(phone, "serviceLogs") + ",\"readings\":" + rows(phone, "readings")
-                + ",\"fuel\":" + rows(phone, "fuel") + "}";
+                + ",\"fuel\":" + rows(phone, "fuel")
+                + ",\"visits\":" + rows(phone, "visits") + "}";
         // As an older copy would be: no bike, tasks, services or readings.
-        for (String table : List.of("service_logs", "odometer_readings", "fuel_fills", "maintenance_schedules")) {
+        jdbc.update("DELETE FROM moto_mate.visit_other_items WHERE visit_id IN (SELECT id FROM moto_mate.service_visits "
+                + "WHERE motorcycle_id = ?::uuid)", bike);
+        for (String table : List.of("service_logs", "service_visits", "odometer_readings", "fuel_fills", "maintenance_schedules")) {
             jdbc.update("DELETE FROM moto_mate." + table + " WHERE motorcycle_id = ?::uuid", bike);
         }
         jdbc.update("DELETE FROM moto_mate.motorcycles WHERE id = ?::uuid", bike);
@@ -419,7 +516,7 @@ class SyncIntegrationTest {
         for (int i = 0; i < 2; i++) {
             String json = send("{\"ops\":[],\"restore\":" + records + "}").andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            for (String kind : List.of("motorcycles", "schedules", "serviceLogs", "readings", "fuel")) {
+            for (String kind : List.of("motorcycles", "schedules", "serviceLogs", "readings", "fuel", "visits")) {
                 assertEquals(rows(phone, kind), rows(json, kind), kind);
             }
         }

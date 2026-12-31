@@ -15,6 +15,7 @@ public record SyncResponse(
         List<ServiceLogResponse> serviceLogs,
         List<OdometerReadingResponse> readings,
         List<FuelFillResponse> fuel,
+        List<VisitResponse> visits,
         List<TemplateResponse> templates,
         UserProfileResponse profile,
         List<UUID> deletedIds,

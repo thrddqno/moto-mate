@@ -4,6 +4,7 @@ import com.thrddqno.motomate.exception.ConflictException;
 import com.thrddqno.motomate.util.Change;
 import com.thrddqno.motomate.dto.request.SaveFuelRequest;
 import com.thrddqno.motomate.dto.request.SaveReadingRequest;
+import com.thrddqno.motomate.dto.request.SaveVisitRequest;
 import com.thrddqno.motomate.enums.SyncOpType;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
 import com.thrddqno.motomate.dto.request.CreateScheduleRequest;
@@ -48,6 +49,7 @@ public class SyncService {
     private final UserService userService;
     private final OdometerService odometerService;
     private final FuelService fuelService;
+    private final VisitService visitService;
     private final SyncStateService state;
     private final RecalculationService recalculate;
     private final HistoryService historyService;
@@ -80,6 +82,9 @@ public class SyncService {
                         .toList(),
                 motorcycles.stream()
                         .flatMap(m -> fuelService.getFuel(m.getId(), userId).stream())
+                        .toList(),
+                motorcycles.stream()
+                        .flatMap(m -> visitService.getVisits(m.getId(), userId).stream())
                         .toList(),
                 templateService.getTemplates(userId, null),
                 userService.getUserProfile(userId),
@@ -146,6 +151,9 @@ public class SyncService {
             case SAVE_FUEL -> fuelService.saveFuel(
                     bike(op), body(op, SaveFuelRequest.class), userId, change(op, at));
             case DELETE_FUEL -> fuelService.deleteFuel(bike(op), userId, change(op, at));
+            case SAVE_VISIT -> visitService.saveVisit(
+                    bike(op), body(op, SaveVisitRequest.class), userId, change(op, at));
+            case DELETE_VISIT -> visitService.deleteVisit(bike(op), userId, change(op, at));
             case UPDATE_NOTIFICATION_SETTINGS -> userService.updateNotificationSettings(
                     userId, body(op, UpdateNotificationSettingsRequest.class), at);
         }

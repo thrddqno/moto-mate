@@ -22,6 +22,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +37,7 @@ public class ServiceLogService {
     private final MotorcycleRepository motorcycleRepository;
     private final RecalculationService recalculate;
     private final OwnedBikes bikes;
+    private final VisitService visits;
 
     public List<ServiceLogResponse> getServiceLogsByMotorcycleId(UUID motorcycleId, UUID userId) {
         motorcycleRepository.findById(motorcycleId)
@@ -127,11 +129,21 @@ public class ServiceLogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
         ServiceLog log = existing(motorcycleId, change.id());
         MaintenanceSchedule previous = log == null ? schedule : log.getSchedule();
+        UUID visitId;
+        UUID previousVisit = null;
+        BigDecimal previousCost = null;
         if (log == null) {
+            visitId = visits.place(null, change.id(), motorcycle, request, change.at());
             log = ServiceLog.builder().id(change.id()).createdAt(change.at()).motorcycle(motorcycle).build();
         } else {
             change.requireSaveAllowed(log.getUpdatedAt(), log.getDeletedAt());
+            visitId = visits.place(log, change.id(), motorcycle, request, change.at());
+            if (log.getDeletedAt() == null && !visitId.equals(log.getVisitId())) {
+                previousVisit = log.getVisitId();
+                previousCost = log.getCost();
+            }
         }
+        log.setVisitId(visitId);
         log.setSchedule(schedule);
         log.setTemplate(schedule.getTemplate());
         log.setMileageAtService(request.getMileageAtService());
@@ -141,8 +153,9 @@ public class ServiceLogService {
         log.setUpdatedAt(change.at());
         log.setDeletedAt(null);
         ServiceLog saved = serviceLogRepository.save(log);
+        visits.left(previousVisit, previousCost, change.at());
 
-        recalculate(motorcycle, change.at(), previous, schedule);
+        recalculate.afterServices(motorcycle, change.at(), List.of(previous, schedule));
         return toResponse(saved);
     }
 
@@ -160,7 +173,8 @@ public class ServiceLogService {
         log.setDeletedAt(change.at());
         log.setUpdatedAt(change.at());
         serviceLogRepository.save(log);
-        recalculate(motorcycle, change.at(), log.getSchedule());
+        visits.left(log.getVisitId(), log.getCost(), change.at());
+        recalculate.afterServices(motorcycle, change.at(), List.of(log.getSchedule()));
     }
 
     private ServiceLog existing(UUID motorcycleId, UUID id) {
@@ -171,24 +185,11 @@ public class ServiceLogService {
         return log;
     }
 
-    private void recalculate(Motorcycle motorcycle, Instant at, MaintenanceSchedule... schedules) {
-        for (MaintenanceSchedule s : schedules) {
-            // By ID, because the task may be removed, and then the log's own reference cannot be read.
-            MaintenanceSchedule schedule = scheduleRepository.findByIdIncludingDeleted(s.getId()).orElseThrow();
-            recalculate.lastDone(schedule);
-            if (schedule.getUpdatedAt().isBefore(at)) {
-                schedule.setUpdatedAt(at);
-            }
-            scheduleRepository.save(schedule);
-        }
-        recalculate.odometer(motorcycle);
-        motorcycleRepository.save(motorcycle);
-    }
-
     private ServiceLogResponse toResponse(ServiceLog serviceLog) {
         return ServiceLogResponse.builder()
                 .id(serviceLog.getId())
                 .scheduleId(serviceLog.getSchedule().getId())
+                .visitId(serviceLog.getVisitId())
                 .motorcycleId(serviceLog.getMotorcycle().getId())
                 .templateId(serviceLog.getTemplate().getId())
                 .templateName(serviceLog.getTemplate().getName())

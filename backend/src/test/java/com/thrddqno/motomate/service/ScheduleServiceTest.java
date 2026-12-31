@@ -42,7 +42,7 @@ class ScheduleServiceTest {
     private MotorcycleRepository motorcycleRepository;
 
     @Spy
-    private RecalculationService recalculate = new RecalculationService(null, null, null, null, null);
+    private RecalculationService recalculate = new RecalculationService(null, null, null, null, null, null);
 
     @InjectMocks
     private ScheduleService scheduleService;

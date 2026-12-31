@@ -37,6 +37,10 @@ public class ServiceLog {
     @JoinColumn(name = "template_id", nullable = false)
     private MaintenanceTemplate template;
 
+    /** Null only for one added by a server from before visits. */
+    @Column(name = "visit_id")
+    private UUID visitId;
+
     @Column(name = "mileage_at_service", nullable = false)
     private Integer mileageAtService;
 

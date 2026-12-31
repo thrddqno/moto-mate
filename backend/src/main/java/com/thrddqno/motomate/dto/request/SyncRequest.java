@@ -5,6 +5,7 @@ import com.thrddqno.motomate.dto.response.MotorcycleResponse;
 import com.thrddqno.motomate.dto.response.OdometerReadingResponse;
 import com.thrddqno.motomate.dto.response.ScheduleResponse;
 import com.thrddqno.motomate.dto.response.ServiceLogResponse;
+import com.thrddqno.motomate.dto.response.VisitResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -51,6 +52,7 @@ public record SyncRequest(
             List<ScheduleResponse> schedules,
             List<ServiceLogResponse> serviceLogs,
             List<OdometerReadingResponse> readings,
-            List<FuelFillResponse> fuel) {
+            List<FuelFillResponse> fuel,
+            List<VisitResponse> visits) {
     }
 }

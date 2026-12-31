@@ -17,6 +17,7 @@ import java.util.UUID;
 public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
     List<ServiceLog> findByMotorcycleId(UUID motorcycleId);
     List<ServiceLog> findByScheduleId(UUID scheduleId);
+    List<ServiceLog> findByVisitId(UUID visitId);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "JOIN sl.schedule s " +
