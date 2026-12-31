@@ -14,10 +14,10 @@ const pages = [
     id: "reminders",
     title: "Reminders",
     icon: Bell,
-    note: "Due-soon labels on the Dashboard and bike pages use their own limits.",
+    note: "These limits also decide what the Dashboard and bike pages call due soon.",
   },
   { id: "preferences", title: "Preferences", icon: SlidersHorizontal },
-  { id: "privacy", title: "Privacy", icon: ShieldCheck },
+  { id: "privacy", title: "Data", icon: ShieldCheck },
   { id: "about", title: "About", icon: Info },
 ] as const satisfies {
   id: string;

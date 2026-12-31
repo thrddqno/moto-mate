@@ -32,13 +32,18 @@ export const onWidgetTap = (listener: (tap: WidgetTap) => void) =>
 
 /** The most urgent bike first: a widget set to ask shows that one. */
 export function widgetBikes(
-  { motorcycles, schedules }: Pick<State, "motorcycles" | "schedules">,
+  {
+    motorcycles,
+    schedules,
+    profile,
+  }: Pick<State, "motorcycles" | "schedules" | "profile">,
   day = today(),
 ): WidgetBike[] {
   const next = schedules
     .flatMap((s) => {
       const bike = motorcycles.find((b) => b.id === s.motorcycleId);
-      const item = bike && s.isActive && dashboardItem(s, bike, undefined, day);
+      const item =
+        bike && s.isActive && dashboardItem(s, bike, undefined, day, profile);
       return item && limits(item).length ? [item] : [];
     })
     .sort(byUrgency);

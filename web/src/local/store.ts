@@ -1,5 +1,5 @@
 import { ApiError } from "../api";
-import { today } from "../format";
+import { day, today } from "../format";
 import type {
   CreateMotorcycleRequest,
   CreateScheduleRequest,
@@ -9,6 +9,7 @@ import type {
   MaintenanceTemplate,
   Motorcycle,
   MotorcycleDetail,
+  OdometerReading,
   Schedule,
   ServiceLog,
   UpdateMotorcycleRequest,
@@ -17,7 +18,13 @@ import type {
   UserProfile,
 } from "../types";
 import type { Db, Statement } from "./db";
-import { dashboardItem, detailStatus, withNextDue } from "./rules";
+import {
+  dashboardItem,
+  scheduleStatus,
+  withLastDone,
+  withNextDue,
+  withOdometer,
+} from "./rules";
 import { systemTemplates } from "./templates";
 
 export type Op = {
@@ -31,6 +38,7 @@ export type Op = {
     | "UPDATE_SCHEDULE"
     | "DELETE_SCHEDULE"
     | "CREATE_LOG"
+    | "SAVE_READING"
     | "UPDATE_NOTIFICATION_SETTINGS";
   targetId?: string;
   bikeId?: string;
@@ -47,12 +55,20 @@ export type Snapshot = {
   motorcycles: Motorcycle[];
   schedules: Schedule[];
   serviceLogs: ServiceLog[];
+  readings: OdometerReading[];
   templates: MaintenanceTemplate[];
   profile: UserProfile;
+  /** Records the snapshot leaves out because they were deleted. */
+  deletedIds: string[];
+  serverId: string;
+  checkpoint: string;
 };
-export type State = Omit<Snapshot, "results">;
+export type State = Omit<
+  Snapshot,
+  "results" | "deletedIds" | "serverId" | "checkpoint"
+>;
 export type OutboxRow = { seq: number; op: Op; error: string | null };
-type Kind = "bike" | "schedule" | "log" | "template" | "profile";
+type Kind = "bike" | "schedule" | "log" | "reading" | "template" | "profile";
 
 const defaultProfile: UserProfile = {
   email: "",
@@ -87,6 +103,48 @@ const checkMileage = (v: unknown) =>
     Number.isInteger(v) && (v as number) >= 0 && (v as number) < 2 ** 31,
     "Mileage must be a whole number of 0 or more",
   );
+const checkDate = (v: unknown) => {
+  check(!!v, "The date is required");
+  check((v as string) <= today(), "The date can't be in the future");
+};
+/** A bike last synced by an older version has no readings yet, so its odometer stands in as one. */
+function odometerOf(
+  s: State,
+  bike: Motorcycle,
+  readings: OdometerReading[],
+  logs: ServiceLog[],
+) {
+  const known = s.readings.some((r) => r.motorcycleId === bike.id);
+  const latest = s.serviceLogs
+    .filter((l) => l.motorcycleId === bike.id)
+    .reduce((max, l) => (l.dateOfService > max ? l.dateOfService : max), "");
+  const read = day(bike.updatedAt);
+  const stand: OdometerReading[] = known
+    ? []
+    : [
+        {
+          id: bike.id,
+          motorcycleId: bike.id,
+          mileage: bike.currentMileage,
+          dateRead: latest > read ? latest : read,
+          source: "IMPORTED",
+          createdAt: s.serviceLogs.reduce(
+            (max, l) =>
+              l.motorcycleId === bike.id &&
+              Date.parse(l.createdAt) > Date.parse(max)
+                ? l.createdAt
+                : max,
+            bike.updatedAt,
+          ),
+          updatedAt: bike.updatedAt,
+        },
+      ];
+  return withOdometer(
+    bike,
+    [...stand, ...s.readings, ...readings],
+    [...s.serviceLogs, ...logs],
+  );
+}
 /** The server's column sizes, checked now rather than failing at the next sync. */
 function checkBike(b: UpdateMotorcycleRequest) {
   check(!!b.name?.trim(), "Name is required");
@@ -101,6 +159,101 @@ function checkBike(b: UpdateMotorcycleRequest) {
       (value ?? "").length <= max,
       `${label} is limited to ${max} characters`,
     );
+}
+
+const metaStatements = (values: Record<string, string>): Statement[] =>
+  Object.entries(values).map(([key, value]) => ({
+    statement: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+    values: [key, value],
+  }));
+const replaceRecords = (s: State): Statement[] => [
+  { statement: "DELETE FROM records", values: [] },
+  ...s.motorcycles.map((x) => put("bike", x.id, x)),
+  ...s.schedules.map((x) => put("schedule", x.id, x)),
+  ...s.serviceLogs.map((x) => put("log", x.id, x)),
+  ...s.readings.map((x) => put("reading", x.id, x)),
+  ...s.templates.map((x) => put("template", x.id, x)),
+  put("profile", "me", s.profile),
+];
+export type SavedCopy = { at: string; state: State };
+
+const kinds = [
+  ["motorcycles", "bike"],
+  ["schedules", "task"],
+  ["serviceLogs", "service"],
+  ["readings", "odometer reading"],
+] as const;
+type Kinds = (typeof kinds)[number][0];
+type Found = { kind: Kinds; id: string };
+export type Unmatched = {
+  missing: Found[];
+  older: Found[];
+  /** Only on the server. Harmless, unless the server went back in time and these were deleted since. */
+  extra: Found[];
+};
+/** "1 bike, 18 tasks" */
+export const describe = (found: Found[]) =>
+  kinds
+    .flatMap(([kind, word]) => {
+      const n = found.filter((f) => f.kind === kind).length;
+      return n ? [n + " " + word + (n === 1 ? "" : "s")] : [];
+    })
+    .join(", ");
+/** Records on this phone that taking the snapshot would lose, or turn back to an older version. */
+export function unmatched(
+  s: State,
+  outbox: OutboxRow[],
+  snapshot: Snapshot,
+): Unmatched {
+  // Changes still in the outbox explain a difference, and keep their content there.
+  const created = outbox
+      .filter(
+        ({ op }) => op.type.startsWith("CREATE_") || op.type === "SAVE_READING",
+      )
+      .flatMap(({ op }) => [
+        op.targetId,
+        ...Object.values(op.scheduleIds ?? {}),
+      ]),
+    expected = new Set([...snapshot.deletedIds, ...created]),
+    changed = new Set([
+      ...created,
+      ...outbox.flatMap(({ op }) => [
+        op.targetId,
+        op.bikeId,
+        (op.body as { scheduleId?: string } | null)?.scheduleId,
+      ]),
+    ]);
+  const missing: Found[] = [],
+    older: Found[] = [],
+    extra: Found[] = [];
+  for (const [kind] of kinds) {
+    const theirs = new Map(
+      snapshot[kind].map((x) => [x.id, x as { updatedAt?: string }]),
+    );
+    for (const mine of s[kind] as { id: string; updatedAt?: string }[]) {
+      if (expected.has(mine.id)) continue;
+      const other = theirs.get(mine.id);
+      if (!other) missing.push({ kind, id: mine.id });
+      else if (
+        !changed.has(mine.id) &&
+        mine.updatedAt &&
+        other.updatedAt &&
+        Date.parse(mine.updatedAt) > Date.parse(other.updatedAt)
+      )
+        older.push({ kind, id: mine.id });
+    }
+    const ours = new Set(s[kind].map((x) => x.id));
+    for (const id of theirs.keys())
+      if (!ours.has(id) && !changed.has(id)) extra.push({ kind, id });
+  }
+  return { missing, older, extra };
+}
+export class MismatchError extends Error {
+  lost: Unmatched;
+  constructor(lost: Unmatched) {
+    super("This server doesn't match your phone. Nothing was changed.");
+    this.lost = lost;
+  }
 }
 
 export class Store {
@@ -129,6 +282,7 @@ export class Store {
       motorcycles: of<Motorcycle>("bike").sort(newestFirst),
       schedules: of<Schedule>("schedule").sort(newestFirst),
       serviceLogs: of<ServiceLog>("log").sort(newestFirst),
+      readings: of<OdometerReading>("reading").sort(newestFirst),
       templates: templates.length ? templates : systemTemplates,
       profile: of<UserProfile>("profile")[0] ?? defaultProfile,
     };
@@ -155,12 +309,7 @@ export class Store {
     return Object.fromEntries(rows.map((r) => [r.key, r.value]));
   }
   setMeta(values: Record<string, string>) {
-    return this.db.write(
-      Object.entries(values).map(([key, value]) => ({
-        statement: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-        values: [key, value],
-      })),
-    );
+    return this.db.write(metaStatements(values));
   }
 
   /**
@@ -170,6 +319,8 @@ export class Store {
    */
   acknowledge(snapshot: Snapshot): Promise<boolean> {
     return this.exclusive(async () => {
+      const lost = unmatched(await this.state(), await this.outbox(), snapshot);
+      if (lost.missing.length) throw new MismatchError(lost);
       const results = new Map(snapshot.results.map((r) => [r.id, r]));
       const statements: Statement[] = [];
       let waiting = false;
@@ -188,17 +339,24 @@ export class Store {
             values: [row.seq],
           });
       }
-      if (!waiting)
-        statements.push(
-          { statement: "DELETE FROM records", values: [] },
-          ...snapshot.motorcycles.map((x) => put("bike", x.id, x)),
-          ...snapshot.schedules.map((x) => put("schedule", x.id, x)),
-          ...snapshot.serviceLogs.map((x) => put("log", x.id, x)),
-          ...snapshot.templates.map((x) => put("template", x.id, x)),
-          put("profile", "me", snapshot.profile),
-        );
+      if (!waiting) statements.push(...replaceRecords(snapshot));
       await this.db.write(statements);
       return waiting;
+    });
+  }
+  /** Gives up this phone's records and waiting changes, after keeping a copy of them. */
+  replaceWith(snapshot: Snapshot) {
+    return this.exclusive(async () => {
+      const copy: SavedCopy = {
+        at: new Date().toISOString(),
+        state: await this.state(),
+      };
+      await this.db.write([
+        ...metaStatements({ savedCopy: JSON.stringify(copy) }),
+        // Refused changes stay listed until someone discards them.
+        { statement: "DELETE FROM outbox WHERE error IS NULL", values: [] },
+        ...replaceRecords(snapshot),
+      ]);
     });
   }
 
@@ -239,6 +397,10 @@ export class Store {
       const bike = s.motorcycles.find((b) => b.id === id);
       if (!bike) throw missing("Motorcycle");
       if (sub === "detail") return detail(s, bike);
+      if (sub === "readings")
+        return s.readings
+          .filter((r) => r.motorcycleId === id)
+          .sort((a, b) => b.dateRead.localeCompare(a.dateRead));
       if (sub === "schedules")
         return page(
           s.schedules.filter((x) => x.motorcycleId === id),
@@ -255,8 +417,9 @@ export class Store {
     const save = async (
       op: Omit<Op, "id" | "body">,
       records: Statement[],
+      sent: unknown = body,
     ): Promise<void> => {
-      const full: Op = { id: crypto.randomUUID(), body, ...op };
+      const full: Op = { id: crypto.randomUUID(), body: sent, ...op };
       await this.db.write([
         ...records,
         {
@@ -288,7 +451,6 @@ export class Store {
       const b = body as UpdateMotorcycleRequest,
         at = editTime(bike.updatedAt);
       checkBike(b);
-      if (b.currentMileage != null) checkMileage(b.currentMileage);
       const next: Motorcycle = {
         ...bike,
         name: b.name,
@@ -298,7 +460,6 @@ export class Store {
         licensePlate: b.licensePlate ?? null,
         vin: b.vin ?? null,
         notes: b.notes ?? null,
-        currentMileage: b.currentMileage ?? bike.currentMileage,
         isActive: b.isActive ?? bike.isActive,
         updatedAt: at,
       };
@@ -307,16 +468,35 @@ export class Store {
       ]);
       return next;
     }
-    if (route === "PATCH motorcycles mileage") {
-      const { mileage } = body as { mileage: number },
-        at = editTime(bike.updatedAt);
-      checkMileage(mileage);
-      const next = { ...bike, currentMileage: mileage, updatedAt: at };
+    if (
+      route === "PATCH motorcycles mileage" ||
+      route === "POST motorcycles readings"
+    ) {
+      const b = body as { mileage: number; dateRead?: string },
+        at = new Date().toISOString();
+      checkMileage(b.mileage);
+      const reading: OdometerReading = {
+        id: crypto.randomUUID(),
+        motorcycleId: bike.id,
+        mileage: b.mileage,
+        dateRead: b.dateRead ?? today(),
+        source: "STANDALONE",
+        createdAt: at,
+        updatedAt: at,
+      };
+      checkDate(reading.dateRead);
+      const next = odometerOf(s, bike, [reading], []);
       await save(
-        { type: "UPDATE_MILEAGE", targetId: bike.id, occurredAt: at },
-        [put("bike", bike.id, next)],
+        {
+          type: "SAVE_READING",
+          targetId: reading.id,
+          bikeId: bike.id,
+          occurredAt: at,
+        },
+        [put("reading", reading.id, reading), put("bike", bike.id, next)],
+        { mileage: reading.mileage, dateRead: reading.dateRead },
       );
-      return next;
+      return sub === "mileage" ? next : reading;
     }
     if (route === "DELETE motorcycles") {
       await save(
@@ -333,6 +513,9 @@ export class Store {
           ...s.serviceLogs
             .filter((x) => x.motorcycleId === bike.id)
             .map((x) => drop("log", x.id)),
+          ...s.readings
+            .filter((x) => x.motorcycleId === bike.id)
+            .map((x) => drop("reading", x.id)),
         ],
       );
       return null;
@@ -365,7 +548,7 @@ export class Store {
         );
       if (!schedule) throw missing("Schedule");
       checkMileage(b.mileageAtService);
-      check(!!b.dateOfService, "Date of service is required");
+      checkDate(b.dateOfService);
       const at = editTime(schedule.updatedAt);
       const log: ServiceLog = {
         id: crypto.randomUUID(),
@@ -391,13 +574,12 @@ export class Store {
           put(
             "schedule",
             schedule.id,
-            withNextDue({
-              ...schedule,
-              lastServiceMileage: b.mileageAtService,
-              lastServiceDate: b.dateOfService,
-              updatedAt: at,
-            }),
+            withLastDone({ ...schedule, updatedAt: at }, [
+              ...s.serviceLogs,
+              log,
+            ]),
           ),
+          put("bike", bike.id, odometerOf(s, bike, [], [log])),
         ],
       );
       return log;
@@ -487,6 +669,15 @@ async function createBike(
     },
     [
       put("bike", bike.id, bike),
+      put("reading", bike.id, {
+        id: bike.id,
+        motorcycleId: bike.id,
+        mileage: bike.currentMileage,
+        dateRead: today(),
+        source: "STARTING",
+        createdAt: at,
+        updatedAt: at,
+      } satisfies OdometerReading),
       ...schedules.map((x) => put("schedule", x.id, x)),
     ],
   );
@@ -511,6 +702,8 @@ function newSchedule(
     ...interval,
     lastServiceMileage: bike.currentMileage,
     lastServiceDate: today(),
+    startMileage: bike.currentMileage,
+    startDate: today(),
     nextDueMileage: null,
     nextDueDate: null,
     isActive: true,
@@ -542,6 +735,7 @@ function dashboard(s: State): DashboardResponse {
               bike,
               s.templates.find((t) => t.id === x.templateId),
               today(),
+              s.profile,
             ),
           ]
         : [];
@@ -558,7 +752,7 @@ function detail(s: State, bike: Motorcycle): MotorcycleDetail {
   const schedules = s.schedules.filter((x) => x.motorcycleId === bike.id),
     statuses = schedules
       .filter((x) => x.isActive)
-      .map((x) => detailStatus(x, bike, today())),
+      .map((x) => scheduleStatus(x, bike, s.profile, today())),
     count = (status: string) => statuses.filter((x) => x === status).length;
   return {
     ...bike,

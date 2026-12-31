@@ -45,6 +45,9 @@ export interface UserProfile {
   reminderDigestTime: string;
   reminderThresholdDays: number;
   reminderThresholdPercent: number;
+  /** Missing until the first automatic backup. */
+  lastBackupAt?: string;
+  lastBackupBytes?: number;
 }
 
 export interface SyncProfileRequest {
@@ -120,8 +123,12 @@ export interface Schedule {
   intervalType: IntervalType;
   intervalMileage: number | null;
   intervalDays: number | null;
-  lastServiceMileage: number;
+  /** Missing when it was never recorded. */
+  lastServiceMileage: number | null;
   lastServiceDate: string | null;
+  /** Where the task counts from while it has no services. */
+  startMileage?: number | null;
+  startDate?: string | null;
   nextDueMileage: number | null;
   nextDueDate: string | null;
   isActive: boolean;
@@ -141,6 +148,17 @@ export interface UpdateScheduleRequest {
   intervalMileage?: number;
   intervalDays?: number;
   isActive?: boolean;
+}
+
+/** An odometer value entered by itself. Services carry their own. */
+export interface OdometerReading {
+  id: string;
+  motorcycleId: string;
+  mileage: number;
+  dateRead: string;
+  source: "STANDALONE" | "STARTING" | "IMPORTED";
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ServiceLog {

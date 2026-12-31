@@ -14,10 +14,12 @@ export const date = (v: string | null | undefined) =>
         timeZone: "Asia/Manila",
       }).format(new Date(v.length === 10 ? v + "T00:00:00+08:00" : v))
     : "Not recorded";
-export const today = () =>
+/** The calendar day in Manila, as yyyy-mm-dd. */
+export const day = (at: string | Date) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
-    new Date(),
+    new Date(at),
   );
+export const today = () => day(new Date());
 export const shortDate = (value: string) =>
   new Intl.DateTimeFormat("en-PH", {
     day: "numeric",

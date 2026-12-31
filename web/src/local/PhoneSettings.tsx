@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  ArchiveRestore,
   BellRing,
   Clock,
   Globe,
@@ -21,10 +22,10 @@ import {
   SettingsToggleRow,
 } from "../settings";
 import { Confirm, Empty, ErrorState, Loading } from "../ui";
-import { phoneStore, syncNow } from "./app";
+import { phoneStore, send, syncNow } from "./app";
 import { remindersOn, setReminders } from "./reminders";
-import type { Op } from "./store";
-import { serverUrl } from "./sync";
+import { describe, type Op, type SavedCopy, type Unmatched } from "./store";
+import { sendRecords, serverUrl, takeRecords } from "./sync";
 
 const labels: Record<Op["type"], string> = {
   CREATE_BIKE: "New bike",
@@ -35,6 +36,7 @@ const labels: Record<Op["type"], string> = {
   UPDATE_SCHEDULE: "Schedule change",
   DELETE_SCHEDULE: "Schedule removal",
   CREATE_LOG: "Service log",
+  SAVE_READING: "Odometer reading",
   UPDATE_NOTIFICATION_SETTINGS: "Reminder settings",
 };
 const time = (iso: string) =>
@@ -99,15 +101,17 @@ export function HomeServerRow() {
       value={
         !data
           ? undefined
-          : data.refused.length
-            ? data.refused.length + " couldn’t sync"
-            : !data.meta.url
-              ? "Not connected"
-              : data.waiting
-                ? data.waiting + " waiting"
-                : undefined
+          : data.meta.mismatch
+            ? "Paused"
+            : data.refused.length
+              ? data.refused.length + " couldn’t sync"
+              : !data.meta.url
+                ? "Not connected"
+                : data.waiting
+                  ? data.waiting + " waiting"
+                  : undefined
       }
-      alert={!!data?.refused.length}
+      alert={!!data?.refused.length || !!data?.meta.mismatch}
       to="/settings/server"
     />
   );
@@ -136,6 +140,107 @@ export function ReminderToggle() {
       disabled={!phone.data || change.isPending}
       onChange={(on) => change.mutate(on)}
     />
+  );
+}
+
+/** Nothing has changed on either side yet, and nothing does until one of these is chosen. */
+function Mismatch({ lost, done }: { lost: Unmatched; done: () => void }) {
+  const [confirming, confirm] = useState(false),
+    behind = describe([...lost.missing, ...lost.older]);
+  const give = useMutation({
+    mutationFn: async () => sendRecords(await phoneStore(), send),
+    onSuccess: done,
+  });
+  const take = useMutation({
+    mutationFn: async () => takeRecords(await phoneStore(), send),
+    onSuccess: () => {
+      confirm(false);
+      done();
+    },
+  });
+  return (
+    <section
+      role="alert"
+      className="grid gap-3 rounded-3xl border border-destructive/40 bg-card p-4"
+    >
+      <h2>This server doesn’t match your phone</h2>
+      <p>
+        It may be an older copy, or another server.
+        {behind && " It lacks, or has older versions of: " + behind + "."}
+        {lost.extra.length > 0 &&
+          " It has " +
+            describe(lost.extra) +
+            " that this phone doesn’t, possibly deleted since."}{" "}
+        Nothing was changed. Sync stays paused until you choose.
+      </p>
+      {give.error && <p className="text-destructive">{give.error.message}</p>}
+      <Button
+        className="h-auto min-h-12 whitespace-normal"
+        onClick={() => toast.success("Nothing changed. Sync stays paused.")}
+      >
+        Keep my phone as it is
+      </Button>
+      <Button
+        variant="secondary"
+        className="h-auto min-h-12 whitespace-normal"
+        disabled={give.isPending}
+        onClick={() => give.mutate()}
+      >
+        {give.isPending ? "Sending…" : "Send the phone’s records to the server"}
+      </Button>
+      <Button
+        variant="outline"
+        className="h-auto min-h-12 whitespace-normal"
+        onClick={() => confirm(true)}
+      >
+        Use the server’s records
+      </Button>
+      <Confirm
+        open={confirming}
+        onOpenChange={confirm}
+        title="Replace this phone’s records?"
+        description={
+          (behind ? "This phone will lose " + behind + ". " : "") +
+          "Changes waiting to be sent are dropped. A copy of this phone’s records is kept here first, so you can add them back."
+        }
+        action="Replace them"
+        destructive
+        pending={take.isPending}
+        error={take.error}
+        onConfirm={() => take.mutate()}
+      />
+    </section>
+  );
+}
+function SavedCopyRow({ copy, done }: { copy: SavedCopy; done: () => void }) {
+  const restore = useMutation({
+    mutationFn: async () => {
+      const store = await phoneStore();
+      await sendRecords(store, send, copy);
+      await store.setMeta({ savedCopy: "" });
+    },
+    onSuccess: done,
+  });
+  return (
+    <SettingsSection
+      title="Saved copy"
+      note="Adds what the server lacks. Newer and deleted entries stay as they are."
+    >
+      <SettingsRow
+        icon={ArchiveRestore}
+        label="Records from before the switch"
+        detail={restore.error?.message ?? time(copy.at)}
+      >
+        <Button
+          variant="secondary"
+          className="-mr-1"
+          disabled={restore.isPending}
+          onClick={() => restore.mutate()}
+        >
+          Add back
+        </Button>
+      </SettingsRow>
+    </SettingsSection>
   );
 }
 
@@ -173,6 +278,12 @@ export function HomeServer() {
     <div className="max-w-2xl *:first:mt-0">
       {meta.url ? (
         <>
+          {meta.mismatch && (
+            <Mismatch
+              lost={JSON.parse(meta.mismatch)}
+              done={() => sync.mutate()}
+            />
+          )}
           <SettingsSection title="Status">
             <SettingsRow
               icon={Clock}
@@ -185,7 +296,7 @@ export function HomeServer() {
               value={waiting || "Nothing"}
             />
           </SettingsSection>
-          {sync.error && (
+          {sync.error && !meta.mismatch && (
             <p role="alert" className="mt-3 px-4 text-sm text-destructive">
               {sync.error.message}
             </p>
@@ -235,6 +346,12 @@ export function HomeServer() {
             </SettingsRow>
           ))}
         </SettingsSection>
+      )}
+      {meta.savedCopy && (
+        <SavedCopyRow
+          copy={JSON.parse(meta.savedCopy)}
+          done={() => sync.mutate()}
+        />
       )}
       {connecting && (
         <EditFieldSheet

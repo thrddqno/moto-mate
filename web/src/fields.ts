@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { InputHTMLAttributes } from "react";
+import { today } from "./format";
 import type { Motorcycle } from "./types";
 
 /** Something people can edit. Forms, settings rows and edit sheets are all built from lists of these. */
@@ -46,10 +47,7 @@ export const readFields = (fields: Field[], form: FormData): FieldValues =>
   Object.fromEntries(
     fields.map(({ name, type }) => {
       const text = String(form.get(name) ?? "");
-      return [
-        name,
-        type !== "number" ? text : text ? Number(text) : undefined,
-      ];
+      return [name, type !== "number" ? text : text ? Number(text) : undefined];
     }),
   );
 
@@ -64,7 +62,9 @@ export function problem(input: HTMLInputElement | HTMLTextAreaElement) {
       : v.rangeUnderflow
         ? "Enter " + min + " or more."
         : v.rangeOverflow
-          ? "Enter " + max + " or less."
+          ? input.type === "date"
+            ? "Choose today or an earlier date."
+            : "Enter " + max + " or less."
           : input.validationMessage;
 }
 
@@ -157,6 +157,9 @@ export const logFields: Field[] = [
     name: "dateOfService",
     label: "Service date",
     type: "date",
+    get max() {
+      return today();
+    },
     required: true,
   },
   {

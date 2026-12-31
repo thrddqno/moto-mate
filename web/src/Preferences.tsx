@@ -1,8 +1,9 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
+  DatabaseBackup,
   HardDrive,
   LockOpen,
   Moon,
@@ -11,6 +12,7 @@ import {
   Tag,
 } from "lucide-react";
 import { isApp, request } from "./api";
+import { date } from "./format";
 import { reminderFields, type FieldValues } from "./fields";
 import {
   SettingsFields,
@@ -65,6 +67,27 @@ function Reminders({ profile }: Props) {
   );
 }
 
+function LastBackup({ profile }: Pick<Props, "profile">) {
+  const at = profile.lastBackupAt,
+    [now] = useState(Date.now),
+    late = !at || now - Date.parse(at) > 48 * 60 * 60 * 1000;
+  return (
+    <SettingsRow
+      icon={DatabaseBackup}
+      label="Last server backup"
+      value={at ? date(at) : isApp ? "None known" : "None yet"}
+      detail={
+        late && at
+          ? "More than 2 days old. Check that the backup service is running."
+          : isApp && at
+            ? "As of the last sync."
+            : undefined
+      }
+      alert={late && !isApp}
+    />
+  );
+}
+
 /** The rows of every category in settings-pages.ts. */
 const rows: Record<SettingsPageId, (p: Props) => React.ReactNode> = {
   sync: () =>
@@ -85,15 +108,19 @@ const rows: Record<SettingsPageId, (p: Props) => React.ReactNode> = {
       <SettingsRow icon={Ruler} label="Units" value="Kilometres (km)" />
     </>
   ),
-  privacy: () =>
+  privacy: ({ profile }) =>
     isApp ? (
-      <SettingsRow
-        icon={HardDrive}
-        label="Your records"
-        detail="Kept on this phone, and sent only to your home server if you connect one."
-      />
+      <>
+        <SettingsRow
+          icon={HardDrive}
+          label="Your records"
+          detail="Kept on this phone, and sent only to your home server if you connect one."
+        />
+        <LastBackup profile={profile} />
+      </>
     ) : (
       <>
+        <LastBackup profile={profile} />
         <SettingsRow
           icon={HardDrive}
           label="Your records"

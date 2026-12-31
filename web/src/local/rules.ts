@@ -3,27 +3,109 @@ import type {
   DashboardStatus,
   MaintenanceTemplate,
   Motorcycle,
+  OdometerReading,
   Schedule,
+  ServiceLog,
   UserProfile,
 } from "../types";
-// These mirror the backend services, including their different "due soon" limits.
+// These mirror the backend's MaintenanceRules. Both are tested with rules-cases.json.
 export const addDays = (day: string, days: number) =>
   new Date(Date.parse(day) + days * 86400000).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 const byMileage = (s: Schedule) => s.intervalType !== "DATE";
 const byDate = (s: Schedule) => s.intervalType !== "MILEAGE";
-/** ScheduleService.calculateNextDue */
+type Entry = {
+  date: string;
+  enteredAt: string;
+  mileage: number;
+  standalone: boolean;
+};
+const byEntry = (
+  a: { date: string; enteredAt: string },
+  b: { date: string; enteredAt: string },
+) =>
+  a.date.localeCompare(b.date) ||
+  Date.parse(a.enteredAt) - Date.parse(b.enteredAt);
+/**
+ * The latest reading by date. On the same date one entered by itself replaces the value, while one from a
+ * service only raises it, so logging this morning's service later does not lower the odometer.
+ */
+export function currentOdometer(entries: Entry[]): number | null {
+  let date: string | undefined,
+    value: number | null = null;
+  for (const e of [...entries].sort(
+    (a, b) => byEntry(a, b) || Number(a.standalone) - Number(b.standalone),
+  )) {
+    value =
+      e.date !== date || e.standalone
+        ? e.mileage
+        : Math.max(value ?? 0, e.mileage);
+    date = e.date;
+  }
+  return value;
+}
+/** RecalculationService.odometer */
+export function withOdometer(
+  bike: Motorcycle,
+  readings: OdometerReading[],
+  logs: ServiceLog[],
+): Motorcycle {
+  const own = readings.filter((r) => r.motorcycleId === bike.id),
+    services = logs
+      .filter((l) => l.motorcycleId === bike.id)
+      .map((l) => ({
+        date: l.dateOfService,
+        enteredAt: l.createdAt,
+        mileage: l.mileageAtService,
+        standalone: false,
+      }));
+  return {
+    ...bike,
+    currentMileage:
+      currentOdometer([
+        ...own.map((r) => ({
+          date: r.dateRead,
+          enteredAt: r.createdAt,
+          mileage: r.mileage,
+          standalone: true,
+        })),
+        ...services,
+      ]) ?? bike.initialMileage,
+  };
+}
+/** RecalculationService.lastDone */
+export function withLastDone(s: Schedule, logs: ServiceLog[]): Schedule {
+  const last = logs
+    .filter((l) => l.scheduleId === s.id)
+    .map((l) => ({
+      date: l.dateOfService,
+      enteredAt: l.createdAt,
+      mileage: l.mileageAtService,
+    }))
+    .sort(byEntry)
+    .at(-1);
+  return withNextDue({
+    ...s,
+    lastServiceMileage: last ? last.mileage : (s.startMileage ?? null),
+    lastServiceDate: last ? last.date : (s.startDate ?? null),
+  });
+}
+/** RecalculationService.nextDue */
 export function withNextDue(s: Schedule): Schedule {
   return {
     ...s,
     nextDueMileage:
       byMileage(s) && s.intervalMileage != null
-        ? s.lastServiceMileage + s.intervalMileage
+        ? s.lastServiceMileage == null
+          ? null
+          : s.lastServiceMileage + s.intervalMileage
         : s.nextDueMileage,
     nextDueDate:
-      byDate(s) && s.intervalDays != null && s.lastServiceDate
-        ? addDays(s.lastServiceDate, s.intervalDays)
+      byDate(s) && s.intervalDays != null
+        ? s.lastServiceDate == null
+          ? null
+          : addDays(s.lastServiceDate, s.intervalDays)
         : s.nextDueDate,
   };
 }
@@ -39,22 +121,39 @@ function remaining(s: Schedule, bike: Motorcycle, today: string) {
         : null,
   };
 }
-function status(
+export type Limits = Pick<
+  UserProfile,
+  "reminderThresholdDays" | "reminderThresholdPercent"
+>;
+export function dueStatus(
   { km, days }: { km: number | null; days: number | null },
-  soonKm: number,
-  soonDays: number,
+  intervalKm: number | null,
+  limits: Limits,
 ): DashboardStatus {
+  const soonKm = Math.floor(
+    ((intervalKm ?? 0) * limits.reminderThresholdPercent) / 100,
+  );
   if ((km != null && km <= 0) || (days != null && days <= 0)) return "OVERDUE";
-  if ((km != null && km <= soonKm) || (days != null && days <= soonDays))
+  if (
+    (km != null && km <= soonKm) ||
+    (days != null && days <= limits.reminderThresholdDays)
+  )
     return "DUE_SOON";
   return "UPCOMING";
 }
+export const scheduleStatus = (
+  s: Schedule,
+  bike: Motorcycle,
+  limits: Limits,
+  today: string,
+) => dueStatus(remaining(s, bike, today), s.intervalMileage, limits);
 /** DashboardService.buildDashboardItem */
 export function dashboardItem(
   s: Schedule,
   bike: Motorcycle,
   template: MaintenanceTemplate | undefined,
   today: string,
+  limits: Limits,
 ): DashboardItem {
   const left = remaining(s, bike, today);
   return {
@@ -70,26 +169,14 @@ export function dashboardItem(
     nextDueDate: s.nextDueDate,
     currentMileage: bike.currentMileage,
     currentDate: today,
-    status: status(left, 1000, 7),
+    status: dueStatus(left, s.intervalMileage, limits),
     milesRemaining: left.km,
     daysRemaining: left.days,
   };
 }
-/** MotorcycleService.getMotorcycleDetail */
-export const detailStatus = (s: Schedule, bike: Motorcycle, today: string) =>
-  status(remaining(s, bike, today), (s.intervalMileage ?? 0) * 0.1, 7);
-/** ReminderScheduler.processSchedule */
 export const needsReminder = (
   s: Schedule,
   bike: Motorcycle,
   profile: UserProfile,
   today: string,
-) =>
-  s.isActive &&
-  status(
-    remaining(s, bike, today),
-    Math.trunc(
-      ((s.intervalMileage ?? 0) * profile.reminderThresholdPercent) / 100,
-    ),
-    profile.reminderThresholdDays,
-  ) !== "UPCOMING";
+) => s.isActive && scheduleStatus(s, bike, profile, today) !== "UPCOMING";
