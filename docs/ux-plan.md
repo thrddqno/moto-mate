@@ -981,6 +981,12 @@ Built on 31 December 2026, not yet deployed. Differences from the plan:
 - `CREATE_LOG`, `SAVE_LOG`, `DELETE_LOG`, `SAVE_READING` and `DELETE_READING`, queued by a 1c phone, all apply correctly after the migration.
 - Total recorded service cost is the same before and after the migration.
 
+*As built.*
+- Migration `V14`. A visit made from old services takes the lowest of their IDs, and the phone does the same with its own records, so both agree without asking.
+- The phone now saves whole visits only. The server still accepts single services from an older phone app; each one logged that way gets its own visit, even on the same day.
+- The total of a visit with one item is stored as that item's cost, so older versions and the task's own page show it.
+- If only one service of a visit was deleted elsewhere, saving an older copy of that visit asks first instead of bringing it back.
+
 ### Phase 4: Remaining pages
 
 - Fuel & costs with economy, reasons and combined spending. Schedule table, task page, visit page. History filters for bike, type and dates over all records. Sync shows what a refused change contains, with "Copy to a new entry".
