@@ -256,6 +256,40 @@ test("works from the keyboard: quick actions, a setting and chart values", async
     page.getByRole("button", { name: /Days before due/ }),
   ).toBeFocused();
 });
+for (const width of [412, 800, 1440])
+  test(`long lists of work stay inside every form, ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mock(page);
+    const long = structuredClone(history);
+    long.visits[0].otherItems[0].name =
+      "Brake Pads Inspection, Gear Oil Change, Chain Adjustment, " +
+      "Coolant Check, Valve Clearance and a Puncture repair";
+    await page.route("**/api/v1/history", (r) =>
+      r.fulfill({ json: { success: true, data: long } }),
+    );
+    for (const [open, save] of [
+      [/^(Update odometer|Odometer)$/, "Save odometer"],
+      [/^(Log service|Service)$/, /^Save/],
+      ["Log fuel", "Save fuel"],
+    ] as const) {
+      await page.goto(base + "/home");
+      await page.getByRole("button", { name: open }).click();
+      const form = page.getByRole("dialog");
+      await expect(form.getByRole("button", { name: save })).toBeVisible();
+      if (save === "Save odometer")
+        await expect(form.getByText("Puncture repair")).toBeVisible();
+      const box = (await form.boundingBox())!;
+      for (const part of await form.locator("input, button, ul").all()) {
+        const b = await part.boundingBox();
+        if (b && b.width > 1)
+          expect(b.x + b.width, await part.innerText()).toBeLessThanOrEqual(
+            box.x + box.width,
+          );
+      }
+    }
+  });
 test("the sidebar folds, and stays folded", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mock(page);

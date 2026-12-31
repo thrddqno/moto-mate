@@ -246,6 +246,12 @@ it("Home: due soon by either limit", async () => {
   expect(await screen.findByText("5 days left")).toBeTruthy();
   expect(screen.getByText(/whichever comes first/)).toBeTruthy();
 });
+it("Home: does not claim when a reading from an earlier version was made", async () => {
+  data.readings = [{ ...read(14250, 0), source: "IMPORTED" }];
+  visit("/home");
+  expect(await screen.findByText("Date of reading unknown")).toBeTruthy();
+  expect(screen.queryByText("Read today")).toBeNull();
+});
 it("Home: nothing due", async () => {
   visit("/home");
   expect(
