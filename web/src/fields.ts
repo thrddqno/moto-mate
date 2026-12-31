@@ -127,6 +127,7 @@ export const newBikeOdometer: Field = {
   type: "number",
   required: true,
   min: 0,
+  wide: true,
 };
 export const reminderFields: Field[] = [
   {
@@ -137,18 +138,18 @@ export const reminderFields: Field[] = [
     required: true,
     min: 1,
     max: 30,
-    hint: "Include date-based tasks within this many days of their target, from 1 to 30.",
+    hint: "Tasks counted by time are due soon this many days before, from 1 to 30.",
     show: (v) => v + (v === "1" ? " day" : " days"),
   },
   {
     name: "reminderThresholdPercent",
-    label: "Mileage remaining",
+    label: "Distance left",
     type: "number",
     icon: Gauge,
     required: true,
     min: 1,
     max: 50,
-    hint: "Include mileage tasks when this percentage of their interval remains, from 1 to 50.",
+    hint: "Tasks counted by distance are due soon when this much of their interval is left, from 1 to 50.",
     show: (v) => v + "%",
   },
 ];

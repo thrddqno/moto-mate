@@ -10,14 +10,15 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { bikeFields, readFields } from "./fields";
-import { backFrom, handleBack } from "./local/back";
+import { parentOf } from "./destinations";
+import { handleBack } from "./local/back";
 import { Preferences } from "./Preferences";
-import type { UserProfile } from "./types";
+import { AppContext } from "./app-context";
 
 let phone = false;
 const saved = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ isApp: false, request: saved }));
-beforeEach((test) => {
+beforeEach(async (test) => {
   phone = test.task.name.includes("sheet");
   vi.stubGlobal("matchMedia", () => ({
     // The phone layout, where each field opens a sheet.
@@ -25,24 +26,22 @@ beforeEach((test) => {
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-  saved.mockReset().mockResolvedValue({});
+  saved.mockReset().mockResolvedValue({
+    reminderThresholdDays: 7,
+    reminderThresholdPercent: 10,
+  });
   const onTheme = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <Preferences
-          profile={
-            {
-              reminderThresholdDays: 7,
-              reminderThresholdPercent: 10,
-            } as UserProfile
-          }
-          theme="dark"
-          onTheme={onTheme}
-        />
+        <AppContext value={{ bikes: [], selectBike: () => {}, open: () => {} }}>
+          <Preferences page="reminders" theme="dark" onTheme={onTheme} />
+        </AppContext>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  await screen.findByRole("button", { name: /Days before due/ });
+  saved.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -83,16 +82,19 @@ it("reads empty text as empty and an empty number as missing", () => {
   });
 });
 it("goes back up the pages and then out of the app", () => {
-  expect(backFrom("/settings/server")).toBe("/settings");
-  expect(backFrom("/bikes/a")).toBe("/bikes");
-  expect(backFrom("/history")).toBe("/dashboard");
-  expect(backFrom("/dashboard")).toBeNull();
+  expect(parentOf("/settings/bikes/a")).toBe("/settings/bikes");
+  expect(parentOf("/settings/sync")).toBe("/settings");
+  expect(parentOf("/maintenance/tasks/a")).toBe("/maintenance");
+  expect(parentOf("/maintenance/history/a")).toBe("/maintenance/history");
+  expect(parentOf("/costs/fuel/a")).toBe("/costs");
+  expect(parentOf("/costs")).toBe("/home");
+  expect(parentOf("/home")).toBeNull();
 });
 it("closes an open sheet before leaving its page", async () => {
   const go = vi.fn();
   handleBack(go);
   const { phoneBack } = window as unknown as { phoneBack: () => boolean };
-  fireEvent.click(screen.getByRole("button", { name: /Mileage remaining/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Distance left/ }));
   expect(phoneBack()).toBe(true);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(go).not.toHaveBeenCalled();

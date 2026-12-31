@@ -20,7 +20,8 @@ vi.mock("./api", () => ({
   isApp: false,
   all: async () => [],
   request: async (path: string, method = "GET", body?: unknown) => {
-    if (method === "GET") return server.readings;
+    if (method === "GET")
+      return { removedBikes: [], serviceLogs: [], readings: server.readings };
     puts.push([path, method, body]);
     const answer = server.answers.shift() ?? {};
     if (answer instanceof Error) throw answer;

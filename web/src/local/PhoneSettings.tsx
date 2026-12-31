@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArchiveRestore,
   BellRing,
+  ChevronRight,
   Clock,
   Globe,
   KeyRound,
@@ -102,38 +104,57 @@ const usePhoneStatus = () =>
     },
   });
 
-export function HomeServerRow() {
-  const { data, error } = usePhoneStatus();
+/** One word or two on how sync stands, for the list of settings. */
+export function SyncStatus() {
+  const { data } = usePhoneStatus();
+  if (!data) return null;
+  const { meta, conflicts, refused, waiting } = data,
+    problem = meta.mismatch
+      ? "Paused"
+      : conflicts.length
+        ? conflicts.length + " to decide"
+        : refused.length
+          ? refused.length + " couldn’t sync"
+          : null;
+  if (problem)
+    return <span className="font-medium text-destructive">{problem}</span>;
+  return !meta.url
+    ? "Not connected"
+    : waiting
+      ? waiting + " waiting"
+      : meta.lastSync
+        ? time(meta.lastSync)
+        : "Never synced";
+}
+/** On Home: what is waiting or needs a decision. Nothing while all is well. */
+export function SyncNote() {
+  const { data } = usePhoneStatus();
+  if (!data) return null;
+  const { meta, conflicts, refused, waiting } = data,
+    changes = (n: number) => n + (n === 1 ? " change" : " changes"),
+    problem = meta.mismatch
+      ? "Sync is paused. This server doesn’t match your phone."
+      : conflicts.length
+        ? changes(conflicts.length) + " to decide on: which version to keep?"
+        : refused.length
+          ? changes(refused.length) + " couldn’t sync."
+          : null;
+  if (problem)
+    return (
+      <Link
+        to="/settings/sync"
+        className="mb-4 flex min-h-12 items-center gap-3 rounded-2xl border border-destructive/40 px-4 py-2 font-medium"
+      >
+        <TriangleAlert className="size-5 text-destructive" />
+        <span className="flex-1">{problem}</span>
+        <ChevronRight className="size-5 text-muted-foreground" />
+      </Link>
+    );
+  if (!waiting || !meta.url) return null;
   return (
-    <SettingsRow
-      icon={Server}
-      label="Home server"
-      detail={
-        error?.message ||
-        (data?.meta.lastSync && "Synced " + time(data.meta.lastSync))
-      }
-      value={
-        !data
-          ? undefined
-          : data.meta.mismatch
-            ? "Paused"
-            : data.conflicts.length
-              ? data.conflicts.length + " to decide"
-              : data.refused.length
-                ? data.refused.length + " couldn’t sync"
-                : !data.meta.url
-                  ? "Not connected"
-                  : data.waiting
-                    ? data.waiting + " waiting"
-                    : undefined
-      }
-      alert={
-        !!data?.refused.length ||
-        !!data?.conflicts.length ||
-        !!data?.meta.mismatch
-      }
-      to="/settings/server"
-    />
+    <p className="mb-3 text-sm">
+      Saved on this phone. {changes(waiting)} will sync at home.
+    </p>
   );
 }
 

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Command } from "cmdk";
 import {
   Bike,
+  BookOpen,
   Gauge,
   Search as CommandIcon,
   Wrench,
@@ -15,23 +16,11 @@ import {
   DialogDescription,
 } from "./components/ui/dialog";
 import { Button } from "./components/ui/button";
+import { useApp } from "./app-context";
 import { destinations } from "./destinations";
 import { settingsPages } from "./settings-pages";
-import type { Motorcycle, Schedule, DashboardItem } from "./types";
-export function PaletteButton({
-  bikes,
-  open,
-  collapsed = false,
-}: {
-  bikes: Motorcycle[];
-  collapsed?: boolean;
-  open: (e: {
-    kind: "bike" | "schedule" | "log" | "mileage";
-    bike?: string;
-    schedule?: Schedule;
-    item?: DashboardItem;
-  }) => void;
-}) {
+export function PaletteButton({ collapsed = false }: { collapsed?: boolean }) {
+  const { bikes, bike, selectBike, open } = useApp();
   const [shown, show] = useState(false),
     navigate = useNavigate();
   useEffect(() => {
@@ -66,13 +55,13 @@ export function PaletteButton({
           id: "log",
           name: "Log service",
           icon: Wrench,
-          go: () => open({ kind: "log" }),
+          go: () => open({ kind: "log", bike: bike?.id }),
         },
         {
           id: "mileage",
           name: "Update odometer",
           icon: Gauge,
-          go: () => open({ kind: "mileage" }),
+          go: () => open({ kind: "mileage", bike: bike?.id }),
         },
       ],
     },
@@ -80,8 +69,19 @@ export function PaletteButton({
       heading: "Go to",
       items: [
         ...destinations.map(([path, name, icon]) => page(name, path, icon)),
-        ...bikes.map((b) => page(b.name, "/bikes/" + b.id, Bike)),
+        page("History", "/maintenance/history", BookOpen),
       ],
+    },
+    {
+      heading: "Switch bike",
+      items: bikes
+        .filter((b) => b.id !== bike?.id)
+        .map((b) => ({
+          id: b.id,
+          name: b.name,
+          icon: Bike,
+          go: () => selectBike(b.id),
+        })),
     },
     {
       heading: "Settings",
@@ -108,7 +108,9 @@ export function PaletteButton({
         {!collapsed && (
           <>
             <span>Quick actions</span>
-            <kbd className="ml-auto rounded-sm border px-1.5 font-sans text-xs">Ctrl K</kbd>
+            <kbd className="ml-auto rounded-sm border px-1.5 font-sans text-xs">
+              Ctrl K
+            </kbd>
           </>
         )}
       </Button>
@@ -116,7 +118,7 @@ export function PaletteButton({
         <DialogContent className="gap-2 bg-card p-3 shadow-none">
           <DialogTitle className="px-2 pt-2">Go to or record</DialogTitle>
           <DialogDescription className="sr-only">
-            Search pages, bikes and workshop actions.
+            Search pages, bikes and actions.
           </DialogDescription>
           <Command>
             <Command.Input
@@ -128,25 +130,27 @@ export function PaletteButton({
               <Command.Empty className="p-3 text-muted-foreground">
                 No matching commands.
               </Command.Empty>
-              {groups.map(({ heading, items }) => (
-                <Command.Group
-                  key={heading}
-                  heading={heading}
-                  className="**:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-3 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-muted-foreground"
-                >
-                  {items.map(({ id, name, icon: Icon, go }) => (
-                    <Command.Item
-                      key={id}
-                      value={name + " " + id}
-                      onSelect={() => run(go)}
-                      className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-accent"
-                    >
-                      <Icon className="size-4 text-muted-foreground" />
-                      <span className="truncate">{name}</span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
-              ))}
+              {groups
+                .filter((g) => g.items.length)
+                .map(({ heading, items }) => (
+                  <Command.Group
+                    key={heading}
+                    heading={heading}
+                    className="**:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-3 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-muted-foreground"
+                  >
+                    {items.map(({ id, name, icon: Icon, go }) => (
+                      <Command.Item
+                        key={id}
+                        value={name + " " + id}
+                        onSelect={() => run(go)}
+                        className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-accent"
+                      >
+                        <Icon className="size-4 text-muted-foreground" />
+                        <span className="truncate">{name}</span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                ))}
             </Command.List>
           </Command>
         </DialogContent>

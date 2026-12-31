@@ -20,6 +20,11 @@ export const day = (at: string | Date) =>
     new Date(at),
   );
 export const today = () => day(new Date());
+/** "today", "yesterday" or "23 days ago" */
+export function ago(value: string) {
+  const days = Math.round((Date.parse(today()) - Date.parse(value)) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : days + " days ago";
+}
 export const shortDate = (value: string) =>
   new Intl.DateTimeFormat("en-PH", {
     day: "numeric",

@@ -1,5 +1,5 @@
 import { number, shortDate } from "./format";
-import type { OdometerReading, ServiceLog } from "./types";
+import type { History, OdometerReading, ServiceLog } from "./types";
 
 /** Any entry that says what the odometer was on a date. */
 export type Dated = {
@@ -13,13 +13,11 @@ export type Dated = {
   reading?: OdometerReading;
   log?: ServiceLog;
 };
-/** Everything with an odometer value, latest first. */
-export const datedEntries = (
-  readings: OdometerReading[],
-  logs: ServiceLog[],
-): Dated[] =>
-  [
-    ...readings.map((r) => ({
+/** Everything of one bike with an odometer value, latest first. */
+export function datedEntries(h: History, bikeId: string): Dated[] {
+  const own = (x: { motorcycleId: string }) => x.motorcycleId === bikeId;
+  return [
+    ...h.readings.filter(own).map((r) => ({
       id: r.id,
       date: r.dateRead,
       enteredAt: r.createdAt,
@@ -27,7 +25,7 @@ export const datedEntries = (
       standalone: true,
       reading: r,
     })),
-    ...logs.map((l) => ({
+    ...h.serviceLogs.filter(own).map((l) => ({
       id: l.id,
       date: l.dateOfService,
       enteredAt: l.createdAt,
@@ -40,6 +38,7 @@ export const datedEntries = (
       b.date.localeCompare(a.date) ||
       Date.parse(b.enteredAt) - Date.parse(a.enteredAt),
   );
+}
 
 export const readOn = (e: Dated) =>
   e.reading?.source === "IMPORTED" ? "date unknown" : shortDate(e.date);

@@ -1,20 +1,19 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { all, request, type ApiError } from "./api";
+import { request, type ApiError } from "./api";
 import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { logFields, odometerFields, readFields } from "./fields";
 import { number, today } from "./format";
 import { doubt, readOn, type Dated, type Doubt } from "./odometer";
-import { useDated } from "./queries";
+import { useDated, useSchedules } from "./queries";
 import { FieldInput } from "./settings";
 import type {
   CreateServiceLogRequest,
   Motorcycle,
   OdometerReading,
-  Schedule,
   ServiceLog,
 } from "./types";
 import { Ask, Confirm, ErrorState, FormSelect, Loading } from "./ui";
@@ -351,11 +350,7 @@ export function ServiceForm({
 }) {
   const [bikeId, setBike] = useState(initial || bikes[0]?.id || ""),
     dated = useDated(bikeId),
-    schedules = useQuery({
-      queryKey: ["schedules", bikeId],
-      queryFn: () => all<Schedule>("/motorcycles/" + bikeId + "/schedules"),
-      enabled: !!bikeId,
-    }),
+    schedules = useSchedules(bikeId),
     entry = useEntry({
       kind: "logs",
       bikeId,

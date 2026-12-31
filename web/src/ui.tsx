@@ -51,7 +51,14 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
 } from "./components/ui/alert-dialog";
-export function Status({ value }: { value: string }) {
+export function Status({
+  value,
+  count,
+}: {
+  value: string;
+  /** "3 overdue" instead of "Overdue" */
+  count?: number;
+}) {
   const [Icon, label, color] =
     value === "OVERDUE"
       ? [AlertTriangle, "Overdue", "text-overdue"]
@@ -63,12 +70,10 @@ export function Status({ value }: { value: string }) {
   return (
     <Badge
       variant="outline"
-      className={
-        "gap-1 border-transparent px-0 text-[13px] font-medium " + color
-      }
+      className={"gap-1 border-transparent px-0 text-sm font-medium " + color}
     >
-      <Icon size={14} />
-      {label}
+      <Icon size={16} />
+      {count == null ? label : count + " " + label.toLowerCase()}
     </Badge>
   );
 }

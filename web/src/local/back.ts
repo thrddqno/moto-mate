@@ -1,9 +1,5 @@
-/** Where Android's back button leads from a page, or null to leave the app. */
-export function backFrom(path: string) {
-  const [, page, sub] = path.split("/");
-  if (sub) return "/" + page;
-  return page && page !== "dashboard" ? "/dashboard" : null;
-}
+import { parentOf } from "../destinations";
+
 const open = ["dialog", "alertdialog", "menu", "listbox"]
   .map((role) => `[role="${role}"][data-state="open"]`)
   .join();
@@ -17,7 +13,7 @@ export function handleBack(go: (path: string) => void) {
       );
       return true;
     }
-    const to = backFrom(location.pathname);
+    const to = parentOf(location.pathname);
     if (to) go(to);
     return !!to;
   };

@@ -19,15 +19,18 @@ const phone = vi.hoisted(() => ({
 vi.mock("./api", () => ({
   isApp: true,
   request: async (path: string) =>
-    path.endsWith("/readings")
-      ? phone.bikes
-          .filter((b) => path.includes("/" + b.id + "/"))
-          .map((b) => ({
+    path === "/history"
+      ? {
+          removedBikes: [],
+          serviceLogs: [],
+          readings: phone.bikes.map((b) => ({
             id: b.id,
+            motorcycleId: b.id,
             mileage: b.currentMileage,
             dateRead: "2026-01-02",
             createdAt: "2026-01-02T00:00:00Z",
-          }))
+          })),
+        }
       : { overdue: [], dueSoon: [], upcoming: [] },
   all: async (path: string) => (path === "/motorcycles" ? phone.bikes : []),
 }));

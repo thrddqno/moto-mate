@@ -52,9 +52,12 @@ it("sends CSRF on writes", async () => {
   expect(f.mock.calls[1][1].headers["X-XSRF-TOKEN"]).toBe("test");
 });
 it("formats overdue values without negative remaining wording", async () => {
-  const { remainder } = await import("./display");
-  expect(remainder(-717, "days")).toBe("717 days overdue");
-  expect(remainder(2839, "km")).toBe("2,839 km left");
+  const { leftText } = await import("./display");
+  expect(leftText({ left: -717, unit: "days" })).toBe("717 days over");
+  expect(leftText({ left: 2839, unit: "km" })).toBe("2,839 km left");
+  expect(leftText({ left: 1, unit: "days" })).toBe("1 day left");
+  expect(leftText({ left: 0, unit: "km" })).toBe("Due now");
+  expect(leftText({ left: 0, unit: "days" })).toBe("Due today");
 });
 it("derives and clamps bar length", async () => {
   const { used } = await import("./display");
@@ -89,89 +92,6 @@ it("groups visits by date, bike and odometer without deduplicating records", asy
     groupVisits(rows as import("./types").ServiceLog[]).map((g) => g.length),
   ).toEqual([2, 1]);
 });
-it("collapses the entirely missing cost column", async () => {
-  const { HistoryTable } = await import("./visuals");
-  render(
-    <HistoryTable
-      logs={[
-        {
-          id: "a",
-          motorcycleId: "b",
-          templateName: "Oil",
-          dateOfService: "2026-11-13",
-          mileageAtService: 7161,
-          cost: null,
-          notes: null,
-        } as import("./types").ServiceLog,
-      ]}
-      bikes={[]}
-    />,
-  );
-  expect(screen.queryByRole("columnheader", { name: "Cost" })).toBeNull();
-  expect(
-    screen.getByText("No costs recorded yet. Add cost when logging."),
-  ).toBeTruthy();
-  expect(screen.queryByText("Not recorded")).toBeNull();
-});
-it("uses a ledger header, shows every record and tags duplicates", async () => {
-  const { HistoryTable } = await import("./visuals");
-  const base = {
-    motorcycleId: "b",
-    mileageAtService: 100,
-    cost: 0,
-    notes: null,
-    templateName: "Duplicate task",
-  };
-  const rows = [
-    { ...base, id: "1", dateOfService: "2026-12-13" },
-    { ...base, id: "2", dateOfService: "2026-12-13" },
-    { ...base, id: "3", dateOfService: "2026-11-13" },
-    { ...base, id: "4", dateOfService: "2026-11-13" },
-  ] as import("./types").ServiceLog[];
-  render(<HistoryTable logs={rows} bikes={[]} />);
-  expect(screen.getAllByRole("columnheader", { name: "Cost" })).toHaveLength(1);
-  expect(screen.getAllByText("Duplicate task")).toHaveLength(4);
-  expect(screen.getAllByText("logged twice")).toHaveLength(2);
-  expect(screen.queryAllByRole("button")).toHaveLength(0);
-});
-it("ledger adds year dividers and conditional Bike/Cost columns", async () => {
-  const { HistoryTable } = await import("./HistoryLedger");
-  const logs = [
-    {
-      id: "x",
-      motorcycleId: "b",
-      templateName: "Service",
-      dateOfService: "2026-01-02",
-      mileageAtService: 100,
-      cost: 0,
-    },
-    {
-      id: "y",
-      motorcycleId: "b",
-      templateName: "Other",
-      dateOfService: "2025-12-02",
-      mileageAtService: 50,
-      cost: null,
-    },
-  ] as import("./types").ServiceLog[];
-  render(
-    <HistoryTable
-      logs={logs}
-      bikes={
-        [
-          { id: "b", name: "Bike B" },
-          { id: "c", name: "Bike C" },
-        ] as import("./types").Motorcycle[]
-      }
-    />,
-  );
-  expect(screen.getByRole("columnheader", { name: "Bike" })).toBeTruthy();
-  expect(screen.getByRole("columnheader", { name: "Cost" })).toBeTruthy();
-  expect(screen.getByText("2026")).toBeTruthy();
-  expect(screen.getByText("2025")).toBeTruthy();
-  expect(screen.getAllByText("Service")).toHaveLength(1);
-});
-
 /** Checks tokens as the server does: the header must match the cookie, and each write changes the cookie. */
 const csrfServer = () => {
   let cookie = "",
@@ -219,14 +139,4 @@ it("tries again for a token after failing to get one", async () => {
   await expect(request("/users/me", "PUT", {})).rejects.toThrow("offline");
   vi.stubGlobal("fetch", server);
   expect(await request("/users/me", "PUT", {})).toBe("saved");
-});
-it("takes the last service by its date, not by when it was entered", async () => {
-  const { lastServiceDate } = await import("./display");
-  const logs = [
-    { motorcycleId: "b", dateOfService: "2025-01-05" },
-    { motorcycleId: "b", dateOfService: "2026-06-14" },
-    { motorcycleId: "other", dateOfService: "2026-12-01" },
-  ] as import("./types").ServiceLog[];
-  expect(lastServiceDate(logs, "b")).toBe("2026-06-14");
-  expect(lastServiceDate(logs, "none")).toBeUndefined();
 });
