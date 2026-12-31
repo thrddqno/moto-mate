@@ -252,6 +252,52 @@ it("Home: does not claim when a reading from an earlier version was made", async
   expect(await screen.findByText("Date of reading unknown")).toBeTruthy();
   expect(screen.queryByText("Read today")).toBeNull();
 });
+it("Home: next is what comes up soonest, not what has the smallest share left", async () => {
+  data.items = [
+    item({ ...task("spark", "Spark Plug"), intervalMileage: 10000 }, 1791),
+    item({ ...oil, intervalMileage: 1700 }, 652),
+  ];
+  visit("/home");
+  expect(await screen.findByText(/652 km left, at/)).toBeTruthy();
+  cleanup();
+  data.items.push(item(task("lto", "Registration"), null, 17));
+  visit("/home");
+  expect(await screen.findByText(/17 days left/)).toBeTruthy();
+});
+it("Log service: lists tasks by what is left, not by the share of it", async () => {
+  const names = [
+      "Spark Plug",
+      "Brake Fluid",
+      "Oil",
+      "Registration",
+      "Gear Oil",
+    ],
+    tasks = names.map((n) => task(n, n));
+  data.schedules = tasks;
+  data.items = [
+    { ...item(tasks[0], 1791), intervalMileage: 10000 },
+    item(tasks[1], null, 317),
+    { ...item(tasks[2], 652), intervalMileage: 1700 },
+    item(tasks[3], null, 196),
+    item(tasks[4], -20),
+  ];
+  visit("/home");
+  fireEvent.click(await screen.findByRole("button", { name: "Service" }));
+  const list = await screen.findByRole("group", { name: "What was done?" });
+  await waitFor(() =>
+    expect(
+      within(list)
+        .getAllByRole("checkbox")
+        .map((c) => c.closest("label")!.textContent),
+    ).toEqual([
+      "Gear Oil20 km over",
+      "Oil652 km left",
+      "Spark Plug1,791 km left",
+      "Registration196 days left",
+      "Brake Fluid317 days left",
+    ]),
+  );
+});
 it("Home: nothing due", async () => {
   visit("/home");
   expect(
