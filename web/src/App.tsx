@@ -1697,15 +1697,18 @@ function DeleteRecord({
   const [confirm, setConfirm] = useState(false),
     qc = useQueryClient(),
     navigate = useNavigate(),
-    remove = path.includes("schedules") ? "Remove schedule" : "Remove bike";
+    schedule = path.includes("schedules"),
+    remove = schedule ? "Remove schedule" : "Remove bike";
   const m = useMutation({
     mutationFn: () => request(path, "DELETE"),
     onSuccess: () => {
       qc.invalidateQueries();
       setConfirm(false);
       close();
-      if (!path.includes("schedules")) navigate("/bikes");
-      toast.success("Removed. History is kept.");
+      if (!schedule) navigate("/bikes");
+      toast.success(
+        schedule ? "Schedule removed. History is kept." : "Bike removed.",
+      );
     },
   });
   return (
@@ -1738,7 +1741,11 @@ function DeleteRecord({
         title={remove + "?"}
         action={remove}
         destructive
-        description="Completed service history is kept. This record will be removed from active views."
+        description={
+          schedule
+            ? "Its completed services stay in your history."
+            : "Its schedules and service history will be hidden too. You can't bring them back in the app."
+        }
         pending={m.isPending}
         error={m.error}
         onConfirm={() => m.mutate()}
