@@ -933,6 +933,12 @@ Built on 31 December 2026, not yet deployed. Differences from the plan:
 - Each row of the feature map has been found by hand on phone and desktop.
 - Back never loops, and leaves the app from Home.
 
+*As built.*
+- The new Home came here instead of in 3a, because the old Dashboard had no place in the new structure. It has no fuel button yet.
+- A task's interval and what it counts by are edited in one form, since one depends on the other.
+- History is filtered on the device. Both the site and the phone load all records at once, so a filter always covers everything and no server filter is needed.
+- Removed bikes and their entries come from `GET /api/v1/history`, and in the sync snapshot only for apps that ask. They can be read, not edited.
+
 ### Phase 3: Home and logging
 
 **3a, new Home, odometer and fuel**
