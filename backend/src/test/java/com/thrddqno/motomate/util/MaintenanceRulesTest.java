@@ -53,7 +53,7 @@ class MaintenanceRulesTest {
                     .dateOfService(date(l)).createdAt(Instant.ofEpochSecond(l.get(1).asLong())).mileageAtService(l.get(2).asInt())
                     .build()).toList());
 
-            new RecalculationService(null, logs, null, null).lastDone(schedule);
+            new RecalculationService(null, logs, null, null, null).lastDone(schedule);
 
             Integer km = km(c.get("last"));
             LocalDate date = date(c.get("last"));

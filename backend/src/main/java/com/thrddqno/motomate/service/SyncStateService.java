@@ -49,7 +49,9 @@ public class SyncStateService {
                     WHERE m.user_id = ? AND (x.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)
                 UNION ALL SELECT x.id FROM moto_mate.odometer_readings x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id
                     WHERE m.user_id = ? AND (x.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)
-                """, UUID.class, userId, userId, userId, userId);
+                UNION ALL SELECT x.id FROM moto_mate.fuel_fills x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id
+                    WHERE m.user_id = ? AND (x.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)
+                """, UUID.class, userId, userId, userId, userId, userId);
     }
 
     /** Adds records missing here and updates older ones. Never touches a newer or deleted record. */
@@ -104,6 +106,18 @@ public class SyncStateService {
                     WHERE t.motorcycle_id = excluded.motorcycle_id AND t.deleted_at IS NULL AND t.updated_at < excluded.updated_at
                     """, o.id(), o.mileage(), o.dateRead(), o.source().name(), at(o.createdAt()), at(o.updatedAt()),
                     o.motorcycleId(), userId);
+        }
+        for (var f : each(r.fuel())) {
+            jdbc.update("""
+                    INSERT INTO moto_mate.fuel_fills AS t (id, motorcycle_id, mileage, date_filled, litres, paid, full_tank,
+                        missed_before, notes, created_at, updated_at)
+                    SELECT ?, m.id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM moto_mate.motorcycles m WHERE m.id = ? AND m.user_id = ?
+                    ON CONFLICT (id) DO UPDATE SET mileage = excluded.mileage, date_filled = excluded.date_filled,
+                        litres = excluded.litres, paid = excluded.paid, full_tank = excluded.full_tank,
+                        missed_before = excluded.missed_before, notes = excluded.notes, updated_at = excluded.updated_at
+                    WHERE t.motorcycle_id = excluded.motorcycle_id AND t.deleted_at IS NULL AND t.updated_at < excluded.updated_at
+                    """, f.id(), f.mileage(), f.dateFilled(), f.litres(), f.paid(), f.fullTank(), f.missedBefore(), f.notes(),
+                    at(f.createdAt()), at(f.updatedAt()), f.motorcycleId(), userId);
         }
     }
 

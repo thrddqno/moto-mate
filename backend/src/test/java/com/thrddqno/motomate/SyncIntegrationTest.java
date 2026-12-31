@@ -209,7 +209,7 @@ class SyncIntegrationTest {
     /** Every row of the conflict table, with the phone and the site each in both roles. */
     @Test
     void deletingAnEntryChangedElsewhereAsksFirst() throws Exception {
-        for (String kind : List.of("LOG", "READING")) {
+        for (String kind : List.of("LOG", "READING", "FUEL")) {
             String id = UUID.randomUUID().toString();
             String opened = updatedAt(sync(entry("SAVE_" + kind, id, 1500, "")), kind, id);
             // The other device edits it after this one opened it.
@@ -236,7 +236,7 @@ class SyncIntegrationTest {
 
     @Test
     void aDeletedEntryComesBackOnlyWhenAskedFor() throws Exception {
-        for (String kind : List.of("LOG", "READING")) {
+        for (String kind : List.of("LOG", "READING", "FUEL")) {
             String id = UUID.randomUUID().toString();
             String create = entry("SAVE_" + kind, id, 1500, "");
             String base = updatedAt(sync(create), kind, id);
@@ -285,6 +285,22 @@ class SyncIntegrationTest {
         assertRemovedBikeIn(get("/history"), "$.data.", id);
     }
 
+    @Test
+    void fuelRaisesTheOdometerOnceHoweverOftenItIsSent() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String fill = entry("SAVE_FUEL", id, 1500, "");
+        sync(fill);
+        String json = sync(fill);
+        assertEquals(1, rowsWithId(json, "FUEL", id));
+        assertEquals(List.of(1500), bikeField(json, "currentMileage"));
+        // Earlier the same day, entered later.
+        json = sync(entry("SAVE_FUEL", UUID.randomUUID().toString(), 1450, ""));
+        assertEquals(List.of(1500), bikeField(json, "currentMileage"));
+        json = sync(entry("DELETE_FUEL", id, 0, ",\"base\":\"" + updatedAt(json, "FUEL", id) + "\""));
+        assertEquals(List.of(1450), bikeField(json, "currentMileage"));
+        assertEquals("REJECTED", result(sync(entry("SAVE_FUEL", id, 1, ",\"force\":true").replace("3.456", "0")), 0));
+    }
+
     private void assertRemovedBikeIn(String json, String at, String log) {
         assertEquals(1, JsonPath.<List<?>>read(json, at + "removedBikes[?(@.id=='" + bike + "')]").size());
         assertEquals(1, JsonPath.<List<?>>read(json, at + "serviceLogs[?(@.id=='" + log + "')]").size());
@@ -311,9 +327,13 @@ class SyncIntegrationTest {
     }
 
     private String body(String kind, int km) {
-        return kind.equals("LOG")
-                ? "{\"scheduleId\":\"" + oilSchedule + "\",\"dateOfService\":\"" + java.time.LocalDate.now() + "\",\"mileageAtService\":" + km + "}"
-                : "{\"mileage\":" + km + ",\"dateRead\":\"" + java.time.LocalDate.now() + "\"}";
+        String today = java.time.LocalDate.now().toString();
+        return switch (kind) {
+            case "LOG" -> "{\"scheduleId\":\"" + oilSchedule + "\",\"dateOfService\":\"" + today + "\",\"mileageAtService\":" + km + "}";
+            case "FUEL" -> "{\"mileage\":" + km + ",\"dateFilled\":\"" + today + "\",\"litres\":3.456,\"paid\":210.5,"
+                    + "\"fullTank\":true,\"missedBefore\":false}";
+            default -> "{\"mileage\":" + km + ",\"dateRead\":\"" + today + "\"}";
+        };
     }
 
     private String entry(String type, String id, int km, String extra) {
@@ -325,7 +345,7 @@ class SyncIntegrationTest {
             String method, String kind, String id, String base, boolean force, String body) throws Exception {
         var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
                         org.springframework.http.HttpMethod.valueOf(method),
-                        "/api/v1/motorcycles/" + bike + (kind.equals("LOG") ? "/logs/" : "/readings/") + id)
+                        "/api/v1/motorcycles/" + bike + Map.of("LOG", "/logs/", "READING", "/readings/", "FUEL", "/fuel/").get(kind) + id)
                 .param("base", base).param("force", "" + force).contentType(MediaType.APPLICATION_JSON).content(body);
         return mvc.perform(request.with(csrf().asHeader()));
     }
@@ -339,7 +359,7 @@ class SyncIntegrationTest {
     }
 
     private static String path(String kind, String id) {
-        return "$.data." + (kind.equals("LOG") ? "serviceLogs" : "readings") + "[?(@.id=='" + id + "')]";
+        return "$.data." + Map.of("LOG", "serviceLogs", "READING", "readings", "FUEL", "fuel").getOrDefault(kind, kind) + "[?(@.id=='" + id + "')]";
     }
 
     @Test
@@ -373,11 +393,12 @@ class SyncIntegrationTest {
     @Test
     void restoreAddsWhatIsMissingOnceAndNeverRevivesDeletedRecords() throws Exception {
         String log = UUID.randomUUID().toString(), kept = UUID.randomUUID().toString();
-        String phone = sync(log(log, 1, 1500), log(kept, 2, 1600));
+        String phone = sync(log(log, 1, 1500), log(kept, 2, 1600), entry("SAVE_FUEL", UUID.randomUUID().toString(), 1700, ""));
         String records = "{\"motorcycles\":" + rows(phone, "motorcycles") + ",\"schedules\":" + rows(phone, "schedules")
-                + ",\"serviceLogs\":" + rows(phone, "serviceLogs") + ",\"readings\":" + rows(phone, "readings") + "}";
+                + ",\"serviceLogs\":" + rows(phone, "serviceLogs") + ",\"readings\":" + rows(phone, "readings")
+                + ",\"fuel\":" + rows(phone, "fuel") + "}";
         // As an older copy would be: no bike, tasks, services or readings.
-        for (String table : List.of("service_logs", "odometer_readings", "maintenance_schedules")) {
+        for (String table : List.of("service_logs", "odometer_readings", "fuel_fills", "maintenance_schedules")) {
             jdbc.update("DELETE FROM moto_mate." + table + " WHERE motorcycle_id = ?::uuid", bike);
         }
         jdbc.update("DELETE FROM moto_mate.motorcycles WHERE id = ?::uuid", bike);
@@ -386,7 +407,7 @@ class SyncIntegrationTest {
         for (int i = 0; i < 2; i++) {
             String json = send("{\"ops\":[],\"restore\":" + records + "}").andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            for (String kind : List.of("motorcycles", "schedules", "serviceLogs", "readings")) {
+            for (String kind : List.of("motorcycles", "schedules", "serviceLogs", "readings", "fuel")) {
                 assertEquals(rows(phone, kind), rows(json, kind), kind);
             }
         }

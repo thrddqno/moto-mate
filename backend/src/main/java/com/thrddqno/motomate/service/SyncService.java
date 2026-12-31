@@ -2,6 +2,7 @@ package com.thrddqno.motomate.service;
 
 import com.thrddqno.motomate.exception.ConflictException;
 import com.thrddqno.motomate.util.Change;
+import com.thrddqno.motomate.dto.request.SaveFuelRequest;
 import com.thrddqno.motomate.dto.request.SaveReadingRequest;
 import com.thrddqno.motomate.enums.SyncOpType;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
@@ -46,6 +47,7 @@ public class SyncService {
     private final TemplateService templateService;
     private final UserService userService;
     private final OdometerService odometerService;
+    private final FuelService fuelService;
     private final SyncStateService state;
     private final RecalculationService recalculate;
     private final HistoryService historyService;
@@ -75,6 +77,9 @@ public class SyncService {
                         .toList(),
                 motorcycles.stream()
                         .flatMap(m -> odometerService.getReadings(m.getId(), userId).stream())
+                        .toList(),
+                motorcycles.stream()
+                        .flatMap(m -> fuelService.getFuel(m.getId(), userId).stream())
                         .toList(),
                 templateService.getTemplates(userId, null),
                 userService.getUserProfile(userId),
@@ -138,6 +143,9 @@ public class SyncService {
             case SAVE_READING -> odometerService.saveReading(
                     bike(op), body(op, SaveReadingRequest.class), userId, change(op, at));
             case DELETE_READING -> odometerService.deleteReading(bike(op), userId, change(op, at));
+            case SAVE_FUEL -> fuelService.saveFuel(
+                    bike(op), body(op, SaveFuelRequest.class), userId, change(op, at));
+            case DELETE_FUEL -> fuelService.deleteFuel(bike(op), userId, change(op, at));
             case UPDATE_NOTIFICATION_SETTINGS -> userService.updateNotificationSettings(
                     userId, body(op, UpdateNotificationSettingsRequest.class), at);
         }

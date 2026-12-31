@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.repository.FuelFillRepository;
 import com.thrddqno.motomate.repository.MaintenanceScheduleRepository;
 import com.thrddqno.motomate.repository.MotorcycleRepository;
 import java.util.UUID;
@@ -27,6 +28,7 @@ public class RecalculationService {
     private final ServiceLogRepository serviceLogRepository;
     private final MotorcycleRepository motorcycleRepository;
     private final MaintenanceScheduleRepository scheduleRepository;
+    private final FuelFillRepository fuelRepository;
 
     /** Leaves updatedAt alone, so a reading never competes with an edit of the bike's details. */
     public void odometer(Motorcycle motorcycle) {
@@ -35,7 +37,10 @@ public class RecalculationService {
                 .map(r -> new Reading(r.getDateRead(), r.getCreatedAt(), r.getMileage(), true));
         Stream<Reading> services = serviceLogRepository.findByMotorcycleId(motorcycle.getId()).stream()
                 .map(l -> new Reading(l.getDateOfService(), l.getCreatedAt(), l.getMileageAtService(), false));
-        motorcycle.setCurrentMileage(MaintenanceRules.currentOdometer(Stream.concat(standalone, services).toList())
+        Stream<Reading> fuel = fuelRepository.findByMotorcycleIdOrderByDateFilledDescCreatedAtDesc(motorcycle.getId()).stream()
+                .map(f -> new Reading(f.getDateFilled(), f.getCreatedAt(), f.getMileage(), false));
+        motorcycle.setCurrentMileage(MaintenanceRules
+                .currentOdometer(Stream.of(standalone, services, fuel).flatMap(s -> s).toList())
                 .orElse(motorcycle.getInitialMileage()));
     }
 

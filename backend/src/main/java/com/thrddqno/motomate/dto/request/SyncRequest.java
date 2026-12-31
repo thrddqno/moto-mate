@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.dto.request;
 
+import com.thrddqno.motomate.dto.response.FuelFillResponse;
 import com.thrddqno.motomate.dto.response.MotorcycleResponse;
 import com.thrddqno.motomate.dto.response.OdometerReadingResponse;
 import com.thrddqno.motomate.dto.response.ScheduleResponse;
@@ -49,6 +50,7 @@ public record SyncRequest(
             List<MotorcycleResponse> motorcycles,
             List<ScheduleResponse> schedules,
             List<ServiceLogResponse> serviceLogs,
-            List<OdometerReadingResponse> readings) {
+            List<OdometerReadingResponse> readings,
+            List<FuelFillResponse> fuel) {
     }
 }
