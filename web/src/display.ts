@@ -1,5 +1,5 @@
 import { date, number } from "./format";
-import type { DashboardItem, ServiceLog } from "./types";
+import type { DashboardItem, History, OtherItem, ServiceLog } from "./types";
 export const used = (remaining: number, interval: number) =>
   interval > 0 ? Math.max(0, Math.min(1, 1 - remaining / interval)) : 0;
 export const statusColor = (s: string) =>
@@ -8,6 +8,7 @@ export const statusColor = (s: string) =>
     : s === "DUE_SOON"
       ? "var(--soon)"
       : "var(--track)";
+/** Services from before visits, as they were shown then. */
 export const groupVisits = (logs: ServiceLog[]) => {
   const groups = new Map<string, ServiceLog[]>();
   logs.forEach((l) => {
@@ -18,31 +19,87 @@ export const groupVisits = (logs: ServiceLog[]) => {
     b[0].dateOfService.localeCompare(a[0].dateOfService),
   );
 };
-/** What was done to a bike on one day. */
+/** What was done to a bike at one time. */
 export type Visit = {
   id: string;
   motorcycleId: string;
   date: string;
+  enteredAt: string;
   mileage: number;
-  /** Null when no cost was recorded. */
+  /** What was paid, or null when that was not recorded. */
   total: number | null;
+  /** Part of the total that no item accounts for. */
+  notItemised: number;
+  notes: string | null;
   logs: ServiceLog[];
+  others: OtherItem[];
+  /** Missing until services from before visits are saved as one. */
+  updatedAt?: string;
 };
-export const visitsOf = (logs: ServiceLog[]): Visit[] =>
-  groupVisits(logs).map((group) => {
-    const [first] = group,
-      costs = group.filter((l) => l.cost != null);
+export const sum = (costs: (number | null | undefined)[]) =>
+  Math.round(costs.reduce<number>((a, c) => a + Number(c ?? 0), 0) * 100) / 100;
+export function visitsOf(h: Pick<History, "visits" | "serviceLogs">): Visit[] {
+  const inside = new Map<string, ServiceLog[]>(),
+    known = new Set(h.visits.map((v) => v.id)),
+    loose: ServiceLog[] = [];
+  for (const l of h.serviceLogs)
+    if (l.visitId && known.has(l.visitId))
+      inside.set(l.visitId, [...(inside.get(l.visitId) ?? []), l]);
+    else loose.push(l);
+  const visit = (
+    v: Omit<Visit, "total" | "notItemised">,
+    total: number | null,
+  ): Visit => {
+    const costs = [...v.logs, ...v.others]
+        .map((x) => x.cost)
+        .filter((c) => c != null),
+      items = costs.length ? sum(costs) : null;
     return {
-      id: first.id,
-      motorcycleId: first.motorcycleId,
-      date: first.dateOfService,
-      mileage: first.mileageAtService,
-      total: costs.length
-        ? costs.reduce((sum, l) => sum + Number(l.cost), 0)
-        : null,
-      logs: group,
+      ...v,
+      total: total ?? items,
+      notItemised:
+        total != null && items != null ? Math.max(0, sum([total, -items])) : 0,
     };
-  });
+  };
+  return [
+    ...h.visits.map((v) =>
+      visit(
+        {
+          id: v.id,
+          motorcycleId: v.motorcycleId,
+          date: v.dateOfService,
+          enteredAt: v.createdAt,
+          mileage: v.mileage,
+          notes: v.notes,
+          logs: inside.get(v.id) ?? [],
+          others: v.otherItems,
+          updatedAt: v.updatedAt,
+        },
+        v.total,
+      ),
+    ),
+    ...groupVisits(loose).map((logs) =>
+      visit(
+        {
+          id: logs[0].id,
+          motorcycleId: logs[0].motorcycleId,
+          date: logs[0].dateOfService,
+          enteredAt: logs[0].createdAt,
+          mileage: logs[0].mileageAtService,
+          notes: null,
+          logs,
+          others: [],
+        },
+        null,
+      ),
+    ),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+}
+/** "Engine Oil Change, Puncture repair" */
+export const workText = (v: Visit) =>
+  [...v.logs.map((l) => l.templateName), ...v.others.map((o) => o.name)].join(
+    ", ",
+  );
 export const statuses = ["OVERDUE", "DUE_SOON", "UPCOMING"];
 /** Kilometres and days, whichever runs out first leading. */
 export function limits(i: DashboardItem) {

@@ -208,33 +208,41 @@ export const fuelFields = {
   },
   notes: { name: "notes", label: "Notes", type: "notes" },
 } satisfies Record<string, Field>;
-export const logFields: Field[] = [
-  {
+export const visitFields = {
+  dateOfService: {
     name: "dateOfService",
-    label: "Service date",
+    label: "Date",
     type: "date",
+    required: true,
     get max() {
       return today();
     },
-    required: true,
   },
-  {
-    name: "mileageAtService",
-    label: "Odometer at service (km)",
+  mileage: {
+    name: "mileage",
+    label: "Odometer (km)",
     type: "number",
     required: true,
     min: 0,
   },
-  {
-    name: "cost",
-    label: "Cost (PHP, optional)",
+  total: {
+    name: "total",
+    label: "Total cost (₱)",
     type: "number",
     min: 0,
     step: "0.01",
     inputMode: "decimal",
   },
-  { name: "notes", label: "Notes (optional)", type: "notes" },
-];
+  cost: {
+    name: "cost",
+    label: "Cost (₱)",
+    type: "number",
+    min: 0,
+    step: "0.01",
+    inputMode: "decimal",
+  },
+  notes: { name: "notes", label: "Notes", type: "notes" },
+} satisfies Record<string, Field>;
 export const intervalFields = {
   km: {
     name: "intervalMileage",

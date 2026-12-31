@@ -118,7 +118,7 @@ function Overview({
     overdue = mine.filter((i) => i.status === "OVERDUE"),
     soon = mine.filter((i) => i.status === "DUE_SOON"),
     next = mine.find((i) => i.status === "UPCOMING"),
-    neverLogged = !!dated.data && !dated.data.some((e) => e.log),
+    neverLogged = !!dated.data && !dated.data.some((e) => e.visit),
     // The card holds everything overdue, or else the first task that is due soon.
     due = overdue.length ? overdue : soon.slice(0, 1),
     listed = (overdue.length ? soon : soon.slice(1)).slice(0, 3),
@@ -232,8 +232,12 @@ function DueCard({
     [first, ...rest] = items,
     [limit] = limits(first),
     share = used(limit.left, limit.interval) * 100,
-    log = (i: DashboardItem) =>
-      open({ kind: "log", bike: i.motorcycleId, scheduleId: i.scheduleId });
+    log = (...items: DashboardItem[]) =>
+      open({
+        kind: "log",
+        bike: first.motorcycleId,
+        scheduleIds: items.map((i) => i.scheduleId),
+      });
   return (
     <section className="rounded-lg bg-card p-5 max-md:rounded-3xl md:border">
       <Status
@@ -295,6 +299,15 @@ function DueCard({
             </li>
           ))}
         </ul>
+      )}
+      {rest.length > 0 && (
+        <Button
+          variant="secondary"
+          className="mt-3 max-md:h-12 max-md:w-full"
+          onClick={() => log(...items)}
+        >
+          Log these together
+        </Button>
       )}
     </section>
   );

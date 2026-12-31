@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Fuel } from "lucide-react";
 import { useApp, within } from "./app-context";
-import { visitsOf } from "./display";
+import { visitsOf, workText } from "./display";
 import { date, money, number, today } from "./format";
 import { BikeScope } from "./History";
 import { LoadError, NoBike } from "./Maintenance";
@@ -18,8 +18,8 @@ export function Costs() {
     bikeName = useBikeName(),
     [chosen, setAll] = useState(false),
     all = chosen || !bike;
-  const logs = (history.data?.serviceLogs ?? []).filter(
-      (l) => all || l.motorcycleId === bike.id,
+  const visits = (history.data ? visitsOf(history.data) : []).filter(
+      (v) => all || v.motorcycleId === bike.id,
     ),
     fills = (history.data?.fuel ?? [])
       .filter((f) => all || f.motorcycleId === bike.id)
@@ -27,7 +27,7 @@ export function Costs() {
         (a, b) =>
           b.dateFilled.localeCompare(a.dateFilled) || b.mileage - a.mileage,
       ),
-    paid = visitsOf(logs).filter((v) => v.total != null),
+    paid = visits.filter((v) => v.total != null),
     year = today().slice(0, 4),
     thisYear = paid
       .filter((v) => v.date.startsWith(year))
@@ -46,7 +46,7 @@ export function Costs() {
           <div className="mb-4 md:w-56">
             <BikeScope all={all} onChange={setAll} />
           </div>
-          {!bike && !logs.length ? (
+          {!bike && !visits.length ? (
             <NoBike />
           ) : !paid.length && !fills.length ? (
             <Empty icon={Fuel}>
@@ -60,7 +60,10 @@ export function Costs() {
                 <p className="mb-4 font-display text-4xl text-foreground">
                   {money(thisYear)}
                 </p>
-                <MonthChart logs={logs} spend />
+                <MonthChart
+                  spend
+                  rows={visits.map((v) => ({ date: v.date, amount: v.total }))}
+                />
               </Panel>
               <Section title="Fill-ups">
                 {fills.length ? (
@@ -115,8 +118,7 @@ export function Costs() {
                               {date(v.date)}
                             </span>
                             <span className="block truncate text-sm text-muted-foreground">
-                              {number(v.mileage)} km ·{" "}
-                              {v.logs.map((l) => l.templateName).join(", ")}
+                              {number(v.mileage)} km · {workText(v)}
                               {all && " · " + bikeName(v.motorcycleId)}
                             </span>
                           </span>

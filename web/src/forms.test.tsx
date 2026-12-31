@@ -9,24 +9,32 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast, Toaster } from "sonner";
-import { FuelForm, OdometerForm } from "./forms";
+import { FuelForm, OdometerForm, ServiceForm } from "./forms";
 import { today } from "./format";
-import type { Motorcycle, OdometerReading } from "./types";
+import type { Motorcycle, OdometerReading, ServiceLog } from "./types";
 
 const { server, puts } = vi.hoisted(() => ({
-  server: { readings: [] as object[], answers: [] as (Error | object)[] },
+  server: {
+    schedules: [] as object[],
+    readings: [] as object[],
+    answers: [] as (Error | object)[],
+  },
   puts: [] as [string, string, unknown][],
 }));
 vi.mock("./api", () => ({
   isApp: false,
-  all: async () => [],
+  all: async (path: string) =>
+    path.endsWith("/schedules") ? server.schedules : [],
   request: async (path: string, method = "GET", body?: unknown) => {
+    if (path === "/dashboard")
+      return { overdue: [], dueSoon: [], upcoming: [] };
     if (method === "GET")
       return {
         removedBikes: [],
         serviceLogs: [],
         readings: server.readings,
         fuel: [],
+        visits: [],
       };
     puts.push([path, method, body]);
     const answer = server.answers.shift() ?? {};
@@ -223,4 +231,91 @@ it("undoes what was just saved, and only that version", async () => {
   expect(decodeURIComponent(puts[1][0])).toContain(
     "base=2026-12-31T01:02:03.456Z",
   );
+});
+
+function showService(props: Partial<Parameters<typeof ServiceForm>[0]> = {}) {
+  cleanup();
+  server.readings = [];
+  server.schedules = ["Air Filter", "Gear Oil"].map((templateName) => ({
+    id: templateName,
+    templateName,
+    isActive: true,
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ServiceForm
+        bikes={[bike, nmax]}
+        bikeId="b"
+        edit={edit}
+        close={close}
+        {...props}
+      />
+      <Toaster />
+    </QueryClientProvider>,
+  );
+}
+const uuid = expect.stringMatching(/^[0-9a-f-]{36}$/);
+it("logs several tasks and other work as one visit, also after a restart", async () => {
+  showService({ scheduleIds: ["Gear Oil"] });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Air Filter" }));
+  enter("Odometer (km)", "142600");
+  enter("Other work", "Puncture repair");
+  enter("Total cost (₱)", "900");
+  showService();
+  await screen.findByText(/Unfinished from/);
+  const costs = screen.getAllByLabelText("Cost (₱)");
+  expect(costs).toHaveLength(3);
+  fireEvent.change(costs[0], { target: { value: "700" } });
+  await screen.findByText("₱200.00 not itemised");
+  await press("Save 3 services");
+  await screen.findByText("3 services logged");
+  const [path, , body] = puts[0];
+  expect(path).toContain("/motorcycles/b/visits/");
+  expect(body).toEqual({
+    dateOfService: today(),
+    mileage: 142600,
+    total: 900,
+    notes: undefined,
+    services: [
+      { id: uuid, scheduleId: "Air Filter", cost: 700, notes: undefined },
+      { id: uuid, scheduleId: "Gear Oil", cost: undefined, notes: undefined },
+    ],
+    otherItems: [
+      { name: "Puncture repair", cost: undefined, notes: undefined },
+    ],
+  });
+});
+it("gives a single service the total as its cost, and edits it without losing its ID", async () => {
+  showService({
+    visit: {
+      id: "v",
+      motorcycleId: "b",
+      date: "2026-11-16",
+      enteredAt: "2026-11-16T00:00:00Z",
+      mileage: 12700,
+      total: 500,
+      notItemised: 0,
+      notes: null,
+      logs: [
+        {
+          id: "l",
+          scheduleId: "gone",
+          templateName: "Old task",
+          cost: 500,
+          notes: "Shell",
+        } as ServiceLog,
+      ],
+      others: [],
+      updatedAt: "2026-11-16T00:00:00Z",
+    },
+  });
+  await screen.findByRole("checkbox", { name: "Old task (removed)" });
+  enter("Total cost (₱)", "520");
+  await press("Save visit");
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0][0]).toContain("/visits/v?base=2026-11-16");
+  expect(puts[0][2]).toMatchObject({
+    total: undefined,
+    services: [{ id: "l", scheduleId: "gone", cost: 520, notes: "Shell" }],
+  });
 });

@@ -7,6 +7,7 @@ import type {
   OdometerReading,
   Schedule,
   ServiceLog,
+  ServiceVisit,
   UserProfile,
 } from "../types";
 // These mirror the backend's MaintenanceRules. Both are tested with rules-cases.json.
@@ -52,6 +53,7 @@ export function withOdometer(
   readings: OdometerReading[],
   logs: ServiceLog[],
   fuel: FuelFill[],
+  visits: ServiceVisit[],
 ): Motorcycle {
   const own = (x: { motorcycleId: string }) => x.motorcycleId === bike.id;
   return {
@@ -68,6 +70,13 @@ export function withOdometer(
           date: l.dateOfService,
           enteredAt: l.createdAt,
           mileage: l.mileageAtService,
+          standalone: false,
+        })),
+        // Also those with only other work, which have no service.
+        ...visits.filter(own).map((v) => ({
+          date: v.dateOfService,
+          enteredAt: v.createdAt,
+          mileage: v.mileage,
           standalone: false,
         })),
         ...fuel.filter(own).map((f) => ({

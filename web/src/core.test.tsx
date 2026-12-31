@@ -66,31 +66,40 @@ it("derives and clamps bar length", async () => {
   expect(used(1200, 1000)).toBe(0);
   expect(used(2, 0)).toBe(0);
 });
-it("groups visits by date, bike and odometer without deduplicating records", async () => {
-  const { groupVisits } = await import("./display");
-  const rows = [
-    {
-      id: "a",
+it("shows visits with their services, other work and what is not itemised", async () => {
+  const { visitsOf, workText } = await import("./display");
+  const log = (id: string, extra: object) => ({
+      id,
       motorcycleId: "b",
+      templateName: "Task " + id,
       dateOfService: "2026-11-13",
       mileageAtService: 7161,
-    },
-    {
-      id: "b",
+      cost: null,
+      ...extra,
+    }),
+    visit = {
+      id: "v",
       motorcycleId: "b",
-      dateOfService: "2026-11-13",
-      mileageAtService: 7161,
-    },
-    {
-      id: "c",
-      motorcycleId: "c",
-      dateOfService: "2026-11-13",
-      mileageAtService: 7161,
-    },
-  ];
-  expect(
-    groupVisits(rows as import("./types").ServiceLog[]).map((g) => g.length),
-  ).toEqual([2, 1]);
+      dateOfService: "2026-12-01",
+      total: 900.3,
+      otherItems: [{ name: "Puncture", cost: 150.1, notes: null }],
+    };
+  const found = visitsOf({
+    visits: [visit],
+    serviceLogs: [
+      log("1", { visitId: "v", cost: 550.1 }),
+      // From before visits: grouped by bike, date and odometer, and none dropped.
+      log("2", { cost: 100 }),
+      log("3", { cost: 50 }),
+      log("4", { motorcycleId: "c" }),
+    ],
+  } as unknown as Parameters<typeof visitsOf>[0]);
+  expect(found.map((v) => [v.id, v.total, v.notItemised])).toEqual([
+    ["v", 900.3, 200.1],
+    ["2", 150, 0],
+    ["4", null, 0],
+  ]);
+  expect(workText(found[0])).toBe("Task 1, Puncture");
 });
 /** Checks tokens as the server does: the header must match the cookie, and each write changes the cookie. */
 const csrfServer = () => {

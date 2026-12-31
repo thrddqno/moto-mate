@@ -84,6 +84,7 @@ const data = vi.hoisted(() => ({
   logs: [] as unknown[],
   readings: [] as unknown[],
   fuel: [] as unknown[],
+  visits: [] as unknown[],
   removed: [] as unknown[],
 }));
 vi.mock("./api", () => ({
@@ -101,6 +102,7 @@ vi.mock("./api", () => ({
             serviceLogs: data.logs,
             readings: data.readings,
             fuel: data.fuel,
+            visits: data.visits,
           }
         : { email: "owner@example.test" },
   all: async (path: string) =>
@@ -127,6 +129,7 @@ beforeEach(() => {
     schedules: [oil, gear, task("other", "Air Filter", "b")],
     items: [item(oil, 1240), item(gear, 3000)],
     logs: [log("l1")],
+    visits: [],
     readings: [read(14250, 0)],
     fuel: [],
     removed: [],

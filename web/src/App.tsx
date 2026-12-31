@@ -294,8 +294,8 @@ function EditorOverlay({
   const title = editor.pick
     ? "What do you want to log?"
     : editor.kind === "log"
-      ? editor.log
-        ? "Edit service"
+      ? editor.visit
+        ? "Edit visit"
         : "Log service"
       : editor.kind === "fuel"
         ? editor.fuel
@@ -392,8 +392,9 @@ function EditorOverlay({
         ) : (
           <ServiceForm
             key={opened}
-            scheduleId={editor.scheduleId}
-            log={editor.log}
+            scheduleIds={editor.scheduleIds}
+            visit={editor.visit}
+            remove={editor.remove}
             {...shared}
           />
         );

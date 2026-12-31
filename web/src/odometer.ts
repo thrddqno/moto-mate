@@ -1,5 +1,6 @@
+import { visitsOf, type Visit } from "./display";
 import { number, shortDate } from "./format";
-import type { FuelFill, History, OdometerReading, ServiceLog } from "./types";
+import type { FuelFill, History, OdometerReading } from "./types";
 
 /** Any entry that says what the odometer was on a date. */
 export type Dated = {
@@ -11,7 +12,7 @@ export type Dated = {
   standalone: boolean;
   /** The entry itself, to open it. */
   reading?: OdometerReading;
-  log?: ServiceLog;
+  visit?: Visit;
   fuel?: FuelFill;
 };
 /** Everything of one bike with an odometer value, latest first. */
@@ -26,14 +27,16 @@ export function datedEntries(h: History, bikeId: string): Dated[] {
       standalone: true,
       reading: r,
     })),
-    ...h.serviceLogs.filter(own).map((l) => ({
-      id: l.id,
-      date: l.dateOfService,
-      enteredAt: l.createdAt,
-      mileage: l.mileageAtService,
-      standalone: false,
-      log: l,
-    })),
+    ...visitsOf(h)
+      .filter(own)
+      .map((visit) => ({
+        id: visit.id,
+        date: visit.date,
+        enteredAt: visit.enteredAt,
+        mileage: visit.mileage,
+        standalone: false,
+        visit,
+      })),
     ...h.fuel.filter(own).map((f) => ({
       id: f.id,
       date: f.dateFilled,

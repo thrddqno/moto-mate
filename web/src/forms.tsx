@@ -8,34 +8,41 @@ import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { Switch } from "./components/ui/switch";
 import { dropDraft, keepDraft, readDraft } from "./drafts";
-import { fuelFields, logFields, odometerFields, readFields } from "./fields";
-import { date, number, today } from "./format";
+import {
+  byUrgency,
+  leftText,
+  limits,
+  sum,
+  workText,
+  type Visit,
+} from "./display";
+import { fuelFields, odometerFields, readFields, visitFields } from "./fields";
+import { date, money, number, shortDate, today } from "./format";
 import { doubt, readOn, type Dated, type Doubt } from "./odometer";
-import { useDated, useSchedules } from "./queries";
+import { useDated, useItems, useSchedules } from "./queries";
 import { FieldInput } from "./settings";
 import type {
-  CreateServiceLogRequest,
   FuelFill,
   Motorcycle,
   OdometerReading,
   SaveFuelRequest,
+  SaveVisitRequest,
   Schedule,
-  ServiceLog,
 } from "./types";
 import { Ask, Confirm, ErrorState, FormSelect, Loading } from "./ui";
 
 type Edit = (e: Editor) => void;
 type Kind = Editor["kind"];
-const paths = { log: "logs", mileage: "readings", fuel: "fuel" };
+const paths = { log: "visits", mileage: "readings", fuel: "fuel" };
 const editDated = (edit: Edit, bike: string, e: Dated) =>
   edit({
-    kind: e.log ? "log" : e.fuel ? "fuel" : "mileage",
+    kind: e.visit ? "log" : e.fuel ? "fuel" : "mileage",
     bike,
-    log: e.log,
+    visit: e.visit,
     reading: e.reading,
     fuel: e.fuel,
   });
-type Saved = { id: string; updatedAt: string };
+type Saved = { id: string; updatedAt?: string };
 
 /** Saves or deletes one history entry, and asks when another device got there first. */
 function useEntry<T extends Saved>({
@@ -50,7 +57,7 @@ function useEntry<T extends Saved>({
   /** The one being edited; without it a new one is added. */
   entry?: T;
   /** What to say after adding one. */
-  done: (saved: T) => string | Promise<string>;
+  done: (body: unknown) => string | Promise<string>;
   close: () => void;
 }) {
   const qc = useQueryClient(),
@@ -85,9 +92,9 @@ function useEntry<T extends Saved>({
   const save = useMutation({
     mutationFn: ({ body, force = false }: { body: unknown; force?: boolean }) =>
       request<T>(path(force, base), "PUT", body),
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, { body }) => {
       if (entry) return finish("Saved");
-      const text = await done(saved);
+      const text = await done(body);
       toast.success(text, {
         duration: 8000,
         action: { label: "Undo", onClick: () => void undo(saved) },
@@ -146,7 +153,9 @@ function EntryForm({
   edit,
   close,
   action,
+  what,
   deleting,
+  removing = false,
   children,
 }: {
   bikes: Motorcycle[];
@@ -157,13 +166,17 @@ function EntryForm({
   edit: Edit;
   close: () => void;
   action: string;
+  /** Names the entry, to ask whether to delete it. */
+  what: string;
   /** What deleting does. */
   deleting: string;
+  /** Opened only to delete it. */
+  removing?: boolean;
   children: ReactNode;
 }) {
   const dated = useDated(bikeId),
     [asking, ask] = useState<{ doubt: Doubt; body: unknown } | null>(null),
-    [confirming, confirm] = useState(false),
+    [confirming, confirm] = useState(removing),
     { save, remove, kind, existing, draft } = entry,
     typed = useRef(!!draft);
   const keep = (form: HTMLFormElement) => {
@@ -179,8 +192,11 @@ function EntryForm({
     const mine = typed.current && readDraft(kind, bikeId);
     if (mine) {
       dropDraft(kind, bikeId);
-      const { scheduleId, ...values } = mine.values;
-      void scheduleId;
+      const values = Object.fromEntries(
+        Object.entries(mine.values).filter(
+          ([name]) => !/^(task|id|cost|note):/.test(name),
+        ),
+      );
       keepDraft(kind, to, { ...mine, id: crypto.randomUUID(), values });
     }
     edit({ kind, bike: to });
@@ -213,7 +229,11 @@ function EntryForm({
                     (fix.reading?.source === "IMPORTED"
                       ? "earlier"
                       : readOn(fix)) +
-                    (fix.log ? " service" : fix.fuel ? " fill-up" : " reading"),
+                    (fix.visit
+                      ? " service"
+                      : fix.fuel
+                        ? " fill-up"
+                        : " reading"),
                   onClick: () => editDated(edit, bikeId, fix),
                 }
               : { label: "Change it", onClick: () => ask(null) }
@@ -231,8 +251,8 @@ function EntryForm({
       )}
       <Confirm
         open={confirming && !entry.conflicts}
-        onOpenChange={confirm}
-        title="Delete this entry?"
+        onOpenChange={removing ? close : confirm}
+        title={`Delete ${what}?`}
         description={deleting}
         action="Delete"
         destructive
@@ -368,6 +388,7 @@ export function OdometerForm({
         return { body, mileage: body.mileage, date: body.dateRead };
       }}
       action={reading ? "Save reading" : "Save odometer"}
+      what="this reading"
       deleting="The bike’s odometer and what is due are worked out again from the entries that remain."
     >
       {odometerFields.map((f, i) => (
@@ -401,7 +422,7 @@ export function OdometerForm({
                   <span className="font-medium">{number(e.mileage)} km</span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {readOn(e)}
-                    {e.log && ", " + e.log.templateName}
+                    {e.visit && ", " + workText(e.visit)}
                     {e.fuel && ", Fuel"}
                   </span>
                   <Pencil className="size-4 text-muted-foreground" />
@@ -507,6 +528,7 @@ export function FuelForm({
         return { body, mileage: body.mileage, date: body.dateFilled };
       }}
       action="Save fuel"
+      what="this fill-up"
       deleting="Its fuel and cost no longer count, and the odometer is worked out again from the entries that remain."
     >
       <FieldInput
@@ -544,9 +566,12 @@ export function FuelForm({
 }
 
 /** "Service logged. Next at 19,250 km" */
-async function nextDue(bikeId: string, scheduleId: string) {
+async function logged(bikeId: string, body: SaveVisitRequest) {
+  const { services, otherItems } = body;
+  if (services.length + otherItems.length > 1)
+    return services.length + otherItems.length + " services logged";
   const s = await all<Schedule>("/motorcycles/" + bikeId + "/schedules")
-    .then((list) => list.find((s) => s.id === scheduleId))
+    .then((list) => list.find((s) => s.id === services[0]?.scheduleId))
     .catch(() => undefined);
   const at = [
     s?.intervalType !== "DATE" &&
@@ -556,97 +581,302 @@ async function nextDue(bikeId: string, scheduleId: string) {
   ].filter(Boolean);
   return "Service logged" + (at.length ? ". Next " + at.join(" or ") : "");
 }
-export function ServiceForm({
-  bikes,
-  bikeId,
-  scheduleId,
-  log,
-  edit,
-  close,
-}: FormProps & {
-  /** The task to start with. */
-  scheduleId?: string;
-  log?: ServiceLog;
-}) {
-  const dated = useDated(bikeId),
-    schedules = useSchedules(bikeId),
+type ServiceProps = FormProps & {
+  /** Tasks to start with. */
+  scheduleIds?: string[];
+  visit?: Visit;
+  remove?: boolean;
+};
+export function ServiceForm(props: ServiceProps) {
+  const dated = useDated(props.bikeId),
+    schedules = useSchedules(props.bikeId);
+  if (schedules.isPending || dated.isPending) return <Loading />;
+  if (schedules.error)
+    return (
+      <ErrorState error={schedules.error} retry={() => schedules.refetch()} />
+    );
+  return <VisitForm {...props} schedules={schedules.data} dated={dated.data} />;
+}
+/** Fields by name. "task:", "id:", "cost:" and "note:" are followed by the key of a row, "other…:" by a number. */
+type Values = Record<string, string>;
+const text = (v: string | number | null | undefined) => String(v ?? "");
+function startValues(
+  { visit, scheduleIds }: ServiceProps,
+  readToday: number | undefined,
+  draft: Values | undefined,
+): Values {
+  const v: Values = visit
+    ? {
+        dateOfService: visit.date,
+        mileage: text(visit.mileage),
+        notes: text(visit.notes),
+      }
+    : { dateOfService: today(), mileage: text(readToday), ...draft };
+  for (const l of visit?.logs ?? [])
+    Object.assign(v, {
+      ["task:" + l.id]: "on",
+      ["id:" + l.id]: l.id,
+      ["cost:" + l.id]: text(l.cost),
+      ["note:" + l.id]: text(l.notes),
+    });
+  visit?.others.forEach((o, i) =>
+    Object.assign(v, {
+      ["other:" + i]: o.name,
+      ["othercost:" + i]: text(o.cost),
+      ["othernote:" + i]: text(o.notes),
+    }),
+  );
+  if (visit) {
+    const items = visit.logs.length + visit.others.length,
+      itemised = sum([...visit.logs, ...visit.others].map((x) => x.cost));
+    if (items === 1 || visit.total !== itemised) v.total = text(visit.total);
+  }
+  for (const id of scheduleIds ?? []) v["task:" + id] = "on";
+  for (const name of Object.keys(v))
+    if (name.startsWith("task:"))
+      v[name.replace("task:", "id:")] ||= crypto.randomUUID();
+  return v;
+}
+
+function VisitForm({
+  schedules,
+  dated,
+  ...props
+}: ServiceProps & { schedules: Schedule[]; dated?: Dated[] }) {
+  const { bikes, bikeId, scheduleIds = [], visit, edit, close } = props,
+    items = useItems(),
     entry = useEntry({
       kind: "log",
       bikeId,
-      entry: log,
-      done: (saved) => nextDue(bikeId, saved.scheduleId),
+      entry: visit,
+      done: (body) => logged(bikeId, body as SaveVisitRequest),
       close,
+    }),
+    // Read today already, so it is almost certainly the same.
+    readToday = dated?.find((e) => e.date === today())?.mileage,
+    [v, set] = useState(() =>
+      startValues(props, readToday, entry.draft?.values),
+    );
+  const dueOf = (s: Schedule) => items.data?.find((i) => i.scheduleId === s.id),
+    [order] = useState(scheduleIds),
+    rows = [
+      ...(visit?.logs ?? []).map((l) => ({
+        key: l.id,
+        scheduleId: l.scheduleId,
+        name:
+          l.templateName +
+          (schedules.some((s) => s.id === l.scheduleId) ? "" : " (removed)"),
+        detail: "",
+      })),
+      ...schedules
+        .filter((s) => !visit?.logs.some((l) => l.scheduleId === s.id))
+        .map((s) => ({ s, due: dueOf(s) }))
+        .sort(
+          (a, b) =>
+            Number(order.includes(b.s.id)) - Number(order.includes(a.s.id)) ||
+            Number(!a.due) - Number(!b.due) ||
+            (a.due && b.due ? byUrgency(a.due, b.due) : 0) ||
+            a.s.templateName.localeCompare(b.s.templateName),
+        )
+        .map(({ s, due }) => {
+          const [first] = due ? limits(due) : [];
+          return {
+            key: s.id,
+            scheduleId: s.id,
+            name: s.templateName,
+            detail: !s.isActive ? "Paused" : first ? leftText(first) : "",
+          };
+        }),
+    ];
+  const chosen = rows.filter((r) => v["task:" + r.key]),
+    lastOther = Object.keys(v)
+      .filter((name) => name.startsWith("other:") && v[name].trim())
+      .map((name) => Number(name.slice(6)))
+      .reduce((a, b) => Math.max(a, b), -1),
+    // One more than are filled in, so there is always an empty one.
+    otherRows = Array.from({ length: lastOther + 2 }, (_, i) => i),
+    others = otherRows.filter((i) => v["other:" + i]?.trim()),
+    count = chosen.length + others.length,
+    amount = (name: string) => (v[name] ? Number(v[name]) : undefined),
+    details = [
+      ...chosen.map((r) => ({
+        key: r.key,
+        name: r.name,
+        cost: "cost:" + r.key,
+        note: "note:" + r.key,
+      })),
+      ...others.map((i) => ({
+        key: "o" + i,
+        name: v["other:" + i],
+        cost: "othercost:" + i,
+        note: "othernote:" + i,
+      })),
+    ],
+    itemised = sum(details.map((d) => amount(d.cost))),
+    total = amount("total");
+  const body = (): SaveVisitRequest => {
+    // The total of a single item is its cost, which its task then shows too.
+    const about = (cost: string, note: string) => ({
+      cost: count === 1 ? total : amount(cost),
+      notes: v[note] || undefined,
     });
-  // Read today already, so it is almost certainly the same.
-  const now = dated.data?.find((e) => e.date === today())?.mileage;
-  const values: Record<string, string | number | null | undefined> = log
-    ? { ...log }
-    : {
-        dateOfService: today(),
-        mileageAtService: now,
-        ...entry.draft?.values,
-        ...(scheduleId && { scheduleId }),
-      };
+    return {
+      dateOfService: v.dateOfService,
+      mileage: Number(v.mileage),
+      total: count === 1 ? undefined : total,
+      notes: v.notes || undefined,
+      services: chosen.map((r) => ({
+        id: v["id:" + r.key],
+        scheduleId: r.scheduleId,
+        ...about("cost:" + r.key, "note:" + r.key),
+      })),
+      otherItems: others.map((i) => ({
+        name: v["other:" + i].trim(),
+        ...about("othercost:" + i, "othernote:" + i),
+      })),
+    };
+  };
+  const {
+    dateOfService,
+    mileage,
+    total: totalField,
+    cost,
+    notes,
+  } = visitFields;
   return (
     <EntryForm
       {...{ bikes, bikeId, entry, edit, close }}
+      removing={props.remove}
       standalone={false}
-      read={(form) => {
-        const body = {
-          scheduleId: String(form.get("scheduleId")),
-          ...readFields(logFields, form),
-        } as unknown as CreateServiceLogRequest;
-        return {
-          body,
-          mileage: body.mileageAtService,
-          date: body.dateOfService,
-        };
-      }}
-      action={log ? "Save service" : "Log service"}
-      deleting={`The ${log?.templateName} service will no longer count, so its next due point changes.`}
+      read={() => ({
+        body: body(),
+        mileage: Number(v.mileage),
+        date: v.dateOfService,
+      })}
+      action={
+        visit
+          ? "Save visit"
+          : count > 1
+            ? `Save ${count} services`
+            : "Save service"
+      }
+      what={"the " + (visit ? shortDate(visit.date) : "") + " visit"}
+      deleting={`What was done (${visit ? workText(visit) : ""}) will no longer count, so what is due next may change.`}
     >
-      {schedules.isPending || dated.isPending ? (
-        <Loading />
-      ) : schedules.error ? (
-        <ErrorState error={schedules.error} retry={() => schedules.refetch()} />
-      ) : (
-        <>
-          <Label>
-            Task
-            <FormSelect
-              name="scheduleId"
-              required
-              defaultValue={values.scheduleId as string | undefined}
-            >
-              <option value="">Choose a task</option>
-              {log && !schedules.data.some((s) => s.id === log.scheduleId) && (
-                <option value={log.scheduleId}>
-                  {log.templateName} (removed)
-                </option>
-              )}
-              {schedules.data.map((s) => (
-                <option value={s.id} key={s.id}>
-                  {s.templateName}
-                  {s.isActive ? "" : " (paused)"}
-                </option>
-              ))}
-            </FormSelect>
-          </Label>
-          <div className="grid gap-4 md:grid-cols-2">
-            {logFields.map((f) => (
-              <FieldInput
-                key={f.name}
-                field={
-                  f.name === "mileageAtService"
-                    ? { ...f, hint: lastRead(dated.data, log?.id) }
-                    : f
-                }
-                value={values[f.name]}
-              />
+      <div
+        className="contents"
+        onChange={(e) => {
+          const { name, type, checked, value } =
+              e.target as unknown as HTMLInputElement,
+            id = name.replace("task:", "id:"),
+            fresh = crypto.randomUUID();
+          if (!name) return;
+          set((old) => ({
+            ...old,
+            [name]: type === "checkbox" ? (checked ? "on" : "") : value,
+            ...(name.startsWith("task:") && { [id]: old[id] || fresh }),
+          }));
+        }}
+      >
+        <fieldset className="min-w-0">
+          <legend className="mb-1.5 text-sm font-medium">What was done?</legend>
+          <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border max-md:rounded-2xl">
+            {rows.map((r) => (
+              <li key={r.key}>
+                <label className="flex min-h-12 cursor-pointer items-center gap-3 px-3 text-sm hover:bg-accent/60">
+                  <input
+                    type="checkbox"
+                    name={"task:" + r.key}
+                    defaultChecked={!!v["task:" + r.key]}
+                    className="size-5 shrink-0 accent-primary"
+                  />
+                  <span className="min-w-0 flex-1">{r.name}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {r.detail}
+                  </span>
+                </label>
+                {v["task:" + r.key] && (
+                  <input
+                    type="hidden"
+                    name={"id:" + r.key}
+                    value={v["id:" + r.key]}
+                  />
+                )}
+              </li>
             ))}
-          </div>
-        </>
-      )}
+          </ul>
+        </fieldset>
+        {otherRows.map((i) => (
+          <FieldInput
+            key={i}
+            field={{
+              name: "other:" + i,
+              label: i ? "More other work" : "Other work",
+              placeholder: "Not on the schedule, such as a puncture repair",
+              maxLength: 255,
+            }}
+            value={v["other:" + i]}
+          />
+        ))}
+        <div className="grid grid-cols-2 gap-4">
+          <FieldInput
+            field={{ ...mileage, hint: lastRead(dated, visit?.id) }}
+            value={v.mileage}
+            autoFocus={scheduleIds.length > 0 && !v.mileage}
+          />
+          <FieldInput
+            field={{
+              ...totalField,
+              hint:
+                count < 2 || !itemised
+                  ? undefined
+                  : total == null
+                    ? money(itemised) + " from the items below"
+                    : total > itemised
+                      ? money(sum([total, -itemised])) + " not itemised"
+                      : total < itemised
+                        ? "The items add up to " + money(itemised)
+                        : undefined,
+            }}
+            value={v.total}
+          />
+        </div>
+        <More
+          label={
+            count > 1 ? "More: date, cost per item, notes" : "More: date, notes"
+          }
+          open={!!visit || (!!entry.draft && v.dateOfService !== today())}
+        >
+          <FieldInput field={dateOfService} value={v.dateOfService} />
+          {details.map((d) =>
+            count > 1 ? (
+              <fieldset key={d.key} className="grid grid-cols-2 gap-4">
+                <legend className="mb-1.5 text-sm font-medium">{d.name}</legend>
+                <FieldInput
+                  field={{ ...cost, name: d.cost }}
+                  value={v[d.cost]}
+                />
+                <FieldInput
+                  field={{ name: d.note, label: "Note" }}
+                  value={v[d.note]}
+                />
+              </fieldset>
+            ) : (
+              <FieldInput
+                key={d.key}
+                field={{ ...notes, name: d.note }}
+                value={v[d.note]}
+              />
+            ),
+          )}
+          {(count !== 1 || v.notes) && (
+            <FieldInput
+              field={{ ...notes, label: "Notes about the visit" }}
+              value={v.notes}
+            />
+          )}
+        </More>
+      </div>
     </EntryForm>
   );
 }

@@ -8,7 +8,7 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { useApp, useUp, within } from "./app-context";
+import { useApp, useUp, within, type Editor } from "./app-context";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "./components/ui/table";
-import { visitsOf, type Visit } from "./display";
+import { visitsOf, workText, type Visit } from "./display";
 import { date, money, number, shortDate } from "./format";
 import { LoadError, MaintenanceTabs, NoBike } from "./Maintenance";
 import { PageHeader, PageLoading } from "./page";
@@ -44,11 +44,11 @@ type Entry = {
 };
 const entriesOf = (h: History): Entry[] =>
   [
-    ...visitsOf(h.serviceLogs).map((visit) => ({
+    ...visitsOf(h).map((visit) => ({
       id: visit.id,
       motorcycleId: visit.motorcycleId,
       date: visit.date,
-      enteredAt: visit.logs[0].createdAt,
+      enteredAt: visit.enteredAt,
       mileage: visit.mileage,
       visit,
     })),
@@ -65,8 +65,11 @@ const entriesOf = (h: History): Entry[] =>
       b.date.localeCompare(a.date) ||
       Date.parse(b.enteredAt) - Date.parse(a.enteredAt),
   );
-const visitWords = (v: Visit) =>
-  v.logs.flatMap((l) => [l.templateName, l.notes ?? ""]);
+const notesOf = (v: Visit) =>
+  [...v.logs, ...v.others, v]
+    .map((x) => x.notes)
+    .filter(Boolean)
+    .join("; ");
 const readingName = (r: OdometerReading) =>
   r.source === "STARTING" ? "Starting odometer" : "Odometer";
 
@@ -79,7 +82,7 @@ const matches = (e: Entry, f: Filters, bikeId?: string) =>
   (!f.to || e.date <= f.to) &&
   (!f.task ||
     (!!e.visit &&
-      visitWords(e.visit).some((w) =>
+      [workText(e.visit), notesOf(e.visit)].some((w) =>
         w.toLowerCase().includes(f.task.trim().toLowerCase()),
       )));
 
@@ -168,7 +171,11 @@ export function HistoryPage({ visitId }: { visitId?: string }) {
         />
       </Panel>
       <Panel title="Services per month">
-        <MonthChart logs={history.data.serviceLogs.filter(inScope)} />
+        <MonthChart
+          rows={history.data.serviceLogs
+            .filter(inScope)
+            .map((l) => ({ date: l.dateOfService, amount: 1 }))}
+        />
       </Panel>
     </div>
   );
@@ -356,7 +363,7 @@ function PhoneList({ entries, naming }: ListProps) {
                         </span>
                         <span className="block text-sm text-muted-foreground">
                           {e.visit
-                            ? e.visit.logs.map((l) => l.templateName).join(", ")
+                            ? workText(e.visit)
                             : readingName(e.reading!)}
                           {naming && " · " + bikeName(e.motorcycleId)}
                         </span>
@@ -403,13 +410,8 @@ function Ledger({ entries, naming }: ListProps) {
         <TableBody>
           {entries.flatMap((e, i) => {
             const onOpen = opener(e),
-              what = e.visit
-                ? e.visit.logs.map((l) => l.templateName).join(", ")
-                : readingName(e.reading!),
-              notes = e.visit?.logs
-                .map((l) => l.notes)
-                .filter(Boolean)
-                .join("; ");
+              what = e.visit ? workText(e.visit) : readingName(e.reading!),
+              notes = e.visit && notesOf(e.visit);
             const year = yearOf(e) !== yearOf(entries[i - 1]) && (
               <TableRow
                 key={yearOf(e)}
@@ -490,44 +492,84 @@ function Ledger({ entries, naming }: ListProps) {
 function VisitPage({ visit }: { visit: Visit }) {
   const { open, bikes } = useApp(),
     bikeName = useBikeName(),
-    editable = bikes.some((b: Motorcycle) => b.id === visit.motorcycleId);
+    editable = bikes.some((b: Motorcycle) => b.id === visit.motorcycleId),
+    change = (more?: Partial<Editor>) =>
+      open({ kind: "log", bike: visit.motorcycleId, visit, ...more }),
+    onClick = editable ? () => change() : undefined;
   return (
     <div className="grid gap-5">
       <div className="md:rounded-lg md:border">
         <Rows>
           <SettingsRow label="Bike" value={bikeName(visit.motorcycleId)} />
-          <SettingsRow label="Date" value={date(visit.date)} />
-          <SettingsRow label="Odometer" value={number(visit.mileage) + " km"} />
+          <SettingsRow
+            label="Date"
+            value={date(visit.date)}
+            onClick={onClick}
+          />
+          <SettingsRow
+            label="Odometer"
+            value={number(visit.mileage) + " km"}
+            onClick={onClick}
+          />
         </Rows>
       </div>
       <section>
-        <h2 className="mb-2 px-1">Services</h2>
+        <h2 className="mb-2 px-1">Work done</h2>
         <div className="md:rounded-lg md:border">
           <Rows>
-            {visit.logs.map((l) => (
+            {[
+              ...visit.logs.map((l) => ({ ...l, name: l.templateName })),
+              ...visit.others,
+            ].map((x, i) => (
               <SettingsRow
-                key={l.id}
-                label={l.templateName}
-                detail={l.notes}
-                value={l.cost != null ? money(l.cost) : undefined}
-                onClick={
-                  editable
-                    ? () => open({ kind: "log", bike: l.motorcycleId, log: l })
-                    : undefined
-                }
+                key={i}
+                label={x.name}
+                detail={x.notes}
+                value={x.cost != null ? money(x.cost) : undefined}
+                onClick={onClick}
               />
             ))}
             {visit.total != null && (
-              <SettingsRow label="Total" value={money(visit.total)} />
+              <SettingsRow
+                label="Total"
+                detail={
+                  visit.notItemised > 0 &&
+                  money(visit.notItemised) + " not itemised"
+                }
+                value={money(visit.total)}
+                onClick={onClick}
+              />
+            )}
+            {visit.notes && (
+              <SettingsRow
+                label="Notes"
+                detail={visit.notes}
+                onClick={onClick}
+              />
             )}
           </Rows>
         </div>
-        {editable && (
-          <p className="mt-2 px-1 text-sm">
-            Choose a service to change or delete it.
-          </p>
-        )}
       </section>
+      {editable && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            className="max-md:h-12"
+            onClick={() => change()}
+          >
+            Add a service
+          </Button>
+          {visit.updatedAt && (
+            <Button
+              variant="ghost"
+              className="text-destructive max-md:h-12"
+              onClick={() => change({ remove: true })}
+            >
+              Delete visit
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

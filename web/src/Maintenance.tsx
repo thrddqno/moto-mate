@@ -21,6 +21,7 @@ import {
   leftText,
   limits,
   statuses,
+  visitsOf,
 } from "./display";
 import { TaskForm } from "./EditForms";
 import { date, money, number } from "./format";
@@ -359,6 +360,7 @@ function TaskPage({ s, item, close }: Task & { close?: () => void }) {
     [removing, askRemove] = useState(false),
     path = "/motorcycles/" + s.motorcycleId + "/schedules/" + s.id,
     [first] = item ? limits(item) : [],
+    visits = history.data ? visitsOf(history.data) : [],
     past = (history.data?.serviceLogs ?? [])
       .filter((l) => l.scheduleId === s.id)
       .sort((a, b) => b.dateOfService.localeCompare(a.dateOfService));
@@ -396,7 +398,7 @@ function TaskPage({ s, item, close }: Task & { close?: () => void }) {
         <Button
           className="mt-4 max-md:h-14 max-md:w-full"
           onClick={() =>
-            open({ kind: "log", bike: s.motorcycleId, scheduleId: s.id })
+            open({ kind: "log", bike: s.motorcycleId, scheduleIds: [s.id] })
           }
         >
           Log this service
@@ -429,7 +431,11 @@ function TaskPage({ s, item, close }: Task & { close?: () => void }) {
                 detail={number(l.mileageAtService) + " km"}
                 value={l.cost != null ? money(l.cost) : undefined}
                 onClick={() =>
-                  open({ kind: "log", bike: l.motorcycleId, log: l })
+                  open({
+                    kind: "log",
+                    bike: l.motorcycleId,
+                    visit: visits.find((v) => v.logs.includes(l)),
+                  })
                 }
               />
             )),

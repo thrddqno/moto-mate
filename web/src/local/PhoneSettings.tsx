@@ -26,7 +26,12 @@ import {
 import { Confirm, Empty, ErrorState, Loading } from "../ui";
 import { phoneStore, send, syncNow } from "./app";
 import { date, money, number } from "../format";
-import type { FuelFill, OdometerReading, ServiceLog } from "../types";
+import type {
+  FuelFill,
+  OdometerReading,
+  SaveVisitRequest,
+  ServiceLog,
+} from "../types";
 import { remindersOn, setReminders } from "./reminders";
 import {
   describe,
@@ -52,6 +57,8 @@ const labels: Record<Op["type"], string> = {
   DELETE_READING: "Reading deletion",
   SAVE_FUEL: "Fill-up",
   DELETE_FUEL: "Fill-up deletion",
+  SAVE_VISIT: "Service visit",
+  DELETE_VISIT: "Visit deletion",
   UPDATE_NOTIFICATION_SETTINGS: "Reminder settings",
 };
 const time = (iso: string) =>
@@ -187,15 +194,20 @@ export function ReminderToggle() {
 }
 
 const facts = (x: object | null | undefined) => {
-  const e = { ...x } as Partial<ServiceLog & OdometerReading & FuelFill>,
+  const e = { ...x } as Partial<
+      ServiceLog & OdometerReading & FuelFill & SaveVisitRequest
+    >,
     km = e.mileageAtService ?? e.mileage,
     on = e.dateOfService ?? e.dateRead ?? e.dateFilled;
   return [
     e.templateName,
+    e.services?.length &&
+      e.services.length + (e.services.length === 1 ? " service" : " services"),
+    ...(e.otherItems ?? []).map((o) => o.name),
     km != null && number(km) + " km",
     on && date(on),
     e.litres != null && e.litres + " L",
-    (e.cost ?? e.paid) != null && money(e.cost ?? e.paid),
+    (e.cost ?? e.paid ?? e.total) != null && money(e.cost ?? e.paid ?? e.total),
     e.notes,
   ]
     .filter(Boolean)

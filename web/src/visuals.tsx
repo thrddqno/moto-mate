@@ -4,10 +4,11 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "./components/ui/tooltip";
+import { sum } from "./display";
 import { Empty } from "./ui";
 import { date, money, number, today } from "./format";
 import { datedEntries, type Dated } from "./odometer";
-import type { History, ServiceLog } from "./types";
+import type { History } from "./types";
 export function Panel({
   title,
   action,
@@ -202,10 +203,11 @@ const monthName = (month: string) =>
     timeZone: "Asia/Manila",
   });
 export function MonthChart({
-  logs,
+  rows,
   spend = false,
 }: {
-  logs: ServiceLog[];
+  /** A missing amount was not recorded. */
+  rows: { date: string; amount: number | null }[];
   spend?: boolean;
 }) {
   const [box, width] = useWidth(),
@@ -216,20 +218,16 @@ export function MonthChart({
       return d.toISOString().slice(0, 7);
     }),
     values = months.map((m) =>
-      logs
-        .filter(
-          (l) => l.dateOfService.startsWith(m) && (!spend || l.cost != null),
-        )
-        .reduce((a, l) => a + (spend ? Number(l.cost) : 1), 0),
+      sum(rows.filter((r) => r.date.startsWith(m)).map((r) => r.amount)),
     ),
     max = Math.max(...values, 1),
-    missing = logs.filter((l) => l.cost == null).length,
+    missing = rows.filter((r) => r.amount == null).length,
     step = width / 12,
     bar = Math.min(36, step * 0.62),
     amount = (v: number) =>
       spend ? money(v) : number(v) + (v === 1 ? " service" : " services");
-  if (!logs.length && !spend) return <Empty>No services logged yet.</Empty>;
-  if (spend && !logs.some((l) => l.cost != null))
+  if (!rows.length && !spend) return <Empty>No services logged yet.</Empty>;
+  if (spend && !rows.some((r) => r.amount != null))
     return (
       <p>
         No costs logged yet.{" "}

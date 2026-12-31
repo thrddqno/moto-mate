@@ -8,8 +8,10 @@ import type {
   History,
   Motorcycle,
   MotorcycleDetail,
+  SaveVisitRequest,
   Schedule,
   ServiceLog,
+  ServiceVisit,
 } from "../types";
 import { schema, type Db } from "./db";
 import { remindersOn, setReminders, upcomingReminders } from "./reminders";
@@ -66,12 +68,36 @@ const oilOf = async (bike: Motorcycle) =>
       `/motorcycles/${bike.id}/schedules?size=100`,
     )
   ).content.find((s) => s.templateName === "Engine Oil Change")!;
-const logOil = async (bike: Motorcycle, mileageAtService: number) =>
-  store.handle(`/motorcycles/${bike.id}/logs`, "POST", {
-    scheduleId: (await oilOf(bike)).id,
-    dateOfService: "2026-12-20",
-    mileageAtService,
-  }) as Promise<ServiceLog>;
+const visitWith = (
+  scheduleId: string,
+  mileage: number,
+  more: Partial<SaveVisitRequest> = {},
+): SaveVisitRequest => ({
+  dateOfService: "2026-12-20",
+  mileage,
+  services: [{ id: crypto.randomUUID(), scheduleId }],
+  otherItems: [],
+  ...more,
+});
+/** A visit with one service, which is returned. */
+const logOil = async (
+  bike: Motorcycle,
+  mileage: number,
+  dateOfService = "2026-12-20",
+) => {
+  const { id } = (await store.handle(
+    `/motorcycles/${bike.id}/visits`,
+    "POST",
+    visitWith((await oilOf(bike)).id, mileage, { dateOfService }),
+  )) as ServiceVisit;
+  return (await store.state()).serviceLogs.find((l) => l.visitId === id)!;
+};
+/** What the form sends when that service's visit is edited. */
+const same = (log: ServiceLog, more: Partial<SaveVisitRequest> = {}) => ({
+  ...visitWith(log.scheduleId, log.mileageAtService),
+  services: [{ id: log.id, scheduleId: log.scheduleId }],
+  ...more,
+});
 const ids = { serverId: "server-1", checkpoint: "c1", deletedIds: [] };
 const reply = (records: object, ops: Op[], result: object) => ({
   status: 200,
@@ -133,27 +159,19 @@ it("moves the next due target from the logged reading", async () => {
 it("raises the odometer when a service was done at a higher reading today", async () => {
   const bike = await addBike(10000);
   vi.advanceTimersByTime(1000);
-  await store.handle(`/motorcycles/${bike.id}/logs`, "POST", {
-    scheduleId: (await oilOf(bike)).id,
-    dateOfService: "2026-12-29",
-    mileageAtService: 10500,
-  });
+  await logOil(bike, 10500, "2026-12-29");
   expect((await store.state()).motorcycles[0].currentMileage).toBe(10500);
 });
 it("lets a service from the past change neither the odometer nor a later one's due point", async () => {
   const bike = await addBike();
   await logOil(bike, 1500);
-  await store.handle(`/motorcycles/${bike.id}/logs`, "POST", {
-    scheduleId: (await oilOf(bike)).id,
-    dateOfService: "2026-06-01",
-    mileageAtService: 600,
-  });
+  await logOil(bike, 600, "2026-06-01");
   expect((await oilOf(bike)).nextDueMileage).toBe(3200);
   expect((await store.state()).motorcycles[0].currentMileage).toBe(1000);
 });
 const entry = (
   bike: Motorcycle,
-  kind: "logs" | "readings" | "fuel",
+  kind: "visits" | "readings" | "fuel",
   id: string,
 ) => `/motorcycles/${bike.id}/${kind}/${id}`;
 it("puts every due point back when a mistyped entry is corrected or deleted", async () => {
@@ -165,7 +183,7 @@ it("puts every due point back when a mistyped entry is corrected or deleted", as
   const log = await logOil(bike, 142500);
   expect((await store.state()).motorcycles[0].currentMileage).toBe(142500);
   await store.handle(entry(bike, "readings", "r1"), "PUT", body(1425));
-  await store.handle(entry(bike, "logs", log.id), "DELETE");
+  await store.handle(entry(bike, "visits", log.visitId!), "DELETE");
   expect((await store.state()).motorcycles[0].currentMileage).toBe(1425);
   expect((await oilOf(bike)).nextDueMileage).toBe(due);
   // The reading the bike was added with, which its tasks count from.
@@ -174,9 +192,9 @@ it("puts every due point back when a mistyped entry is corrected or deleted", as
   expect((await store.outbox()).map((r) => r.op.type)).toEqual([
     "CREATE_BIKE",
     "SAVE_READING",
-    "SAVE_LOG",
+    "SAVE_VISIT",
     "SAVE_READING",
-    "DELETE_LOG",
+    "DELETE_VISIT",
     "SAVE_READING",
   ]);
 });
@@ -186,9 +204,9 @@ it("changes both tasks when a service is moved to another", async () => {
     other = (await store.state()).schedules.find(
       (x) => x.templateName === "Coolant Flush",
     )!;
-  await store.handle(entry(bike, "logs", log.id), "PUT", {
-    ...log,
-    scheduleId: other.id,
+  await store.handle(entry(bike, "visits", log.visitId!), "PUT", {
+    ...same(log),
+    services: [{ id: log.id, scheduleId: other.id }],
   });
   expect((await oilOf(bike)).lastServiceMileage).toBe(1000);
   const { schedules, serviceLogs } = await store.state();
@@ -200,16 +218,16 @@ it("changes both tasks when a service is moved to another", async () => {
 it("asks when a sync changed or deleted the entry on screen", async () => {
   const bike = await addBike(),
     log = await logOil(bike, 1500),
-    path = entry(bike, "logs", log.id),
+    path = entry(bike, "visits", log.visitId!),
     base = "?base=" + encodeURIComponent(log.updatedAt);
   vi.advanceTimersByTime(1000);
-  await store.handle(path + base, "PUT", { ...log, notes: "Elsewhere" });
+  await store.handle(path + base, "PUT", same(log, { notes: "Elsewhere" }));
   await expect(store.handle(path + base, "DELETE")).rejects.toThrow("changed");
   await store.handle(path + base + "&force=true", "DELETE");
-  await expect(store.handle(path + base, "PUT", log)).rejects.toThrow(
+  await expect(store.handle(path + base, "PUT", same(log))).rejects.toThrow(
     "deleted",
   );
-  await store.handle(path + base + "&force=true", "PUT", log);
+  await store.handle(path + base + "&force=true", "PUT", same(log));
   expect((await store.state()).serviceLogs).toHaveLength(1);
 });
 it("upgrades records from before readings without changing the odometer", async () => {
@@ -233,7 +251,7 @@ it("upgrades records from before readings without changing the odometer", async 
     mileage: 100,
     dateRead: "2026-01-01",
   });
-  await old.handle(entry(bike, "logs", log.id), "DELETE");
+  await old.handle(entry(bike, "visits", log.visitId!), "DELETE");
   await old.upgrade();
   const after = await old.state();
   expect(after.motorcycles[0].currentMileage).toBe(9000);
@@ -484,6 +502,7 @@ function realServer(records: State, extra: { deletedIds?: string[] } = {}) {
         "serviceLogs",
         "readings",
         "fuel",
+        "visits",
       ] as const) {
         const have = new Set(s.records[kind].map((x) => x.id));
         s.records = {
@@ -518,6 +537,7 @@ const none = async (): Promise<State> => ({
   serviceLogs: [],
   readings: [],
   fuel: [],
+  visits: [],
 });
 /** A synced phone with one bike and one service, and an odometer reading still waiting. */
 async function syncedPhone() {
@@ -628,20 +648,22 @@ it("keeps a conflict until it is answered, while other changes sync", async () =
   const { bike, log } = await syncedPhone(),
     refusing: Send = async (_u, _t, { ops }) => {
       const s = await store.state(),
-        answer = reply({ ...s, deletedIds: [log.id] }, ops, {
+        answer = reply({ ...s, deletedIds: [log.id, log.visitId!] }, ops, {
           status: "APPLIED",
         });
       answer.data.data.results = ops.map((o) =>
-        o.type === "SAVE_LOG" && !o.force
+        o.type === "SAVE_VISIT" && !o.force
           ? { id: o.id, status: "CONFLICT", message: "deleted", current: null }
           : { id: o.id, status: "APPLIED", message: null },
       ) as never;
       return answer;
     };
   await store.handle(
-    entry(bike, "logs", log.id) + "?base=" + encodeURIComponent(log.updatedAt),
+    entry(bike, "visits", log.visitId!) +
+      "?base=" +
+      encodeURIComponent(log.updatedAt),
     "PUT",
-    { ...log, notes: "Mine" },
+    same(log, { notes: "Mine" }),
   );
   await syncOnce(store, refusing);
   await store.handle(`/motorcycles/${bike.id}`, "PUT", { name: "Renamed" });
@@ -649,14 +671,14 @@ it("keeps a conflict until it is answered, while other changes sync", async () =
   const [row, ...rest] = await store.outbox();
   expect(rest).toEqual([]);
   expect(row.op).toMatchObject({
-    type: "SAVE_LOG",
+    type: "SAVE_VISIT",
     conflict: { current: null },
     body: { notes: "Mine" },
   });
   expect(await waitingOps(store)).toEqual([]);
   await store.insist(row.seq);
   const [op] = await waitingOps(store);
-  expect(op).toMatchObject({ force: true, targetId: log.id });
+  expect(op).toMatchObject({ force: true, targetId: log.visitId });
   expect(op.id).not.toBe(row.op.id);
   expect(op.conflict).toBeUndefined();
 });
@@ -809,4 +831,136 @@ it("does not lose fuel to a server that lacks it", async () => {
   server.records = { ...server.records, fuel: [] };
   await expect(syncOnce(store, server.answer)).rejects.toThrow("match");
   expect((await store.state()).fuel).toHaveLength(1);
+});
+
+it("saves a visit whole: several tasks, other work and one total", async () => {
+  const bike = await addBike(1000),
+    oil = await oilOf(bike),
+    flush = (await store.state()).schedules.find(
+      (x) => x.templateName === "Coolant Flush",
+    )!,
+    path = entry(bike, "visits", "v"),
+    service = (id: string, scheduleId: string, cost?: number) => ({
+      id,
+      scheduleId,
+      cost,
+    });
+  vi.advanceTimersByTime(1000);
+  const body = visitWith("", 1500, {
+    dateOfService: "2026-12-29",
+    total: 900,
+    services: [service("a", oil.id, 500), service("b", flush.id)],
+    otherItems: [{ name: "Puncture repair", cost: 150 }],
+  });
+  await store.handle(path, "PUT", body);
+  await store.handle(path, "PUT", body);
+  let s = await store.state();
+  expect(s.visits).toMatchObject([{ id: "v", total: 900 }]);
+  expect(s.serviceLogs.map((l) => l.visitId)).toEqual(["v", "v"]);
+  expect((await oilOf(bike)).nextDueMileage).toBe(3200);
+  expect(s.motorcycles[0].currentMileage).toBe(1500);
+  expect((await store.outbox()).at(-1)!.op.type).toBe("SAVE_VISIT");
+
+  // Without one of its services, and with a total that is just the sum.
+  await store.handle(path, "PUT", {
+    ...body,
+    total: 0.3,
+    services: [service("b", flush.id, 0.1)],
+    otherItems: [{ name: "Puncture repair", cost: 0.2 }],
+  });
+  s = await store.state();
+  expect(s.visits[0].total).toBeNull();
+  expect(s.serviceLogs.map((l) => l.id)).toEqual(["b"]);
+  expect((await oilOf(bike)).nextDueMileage).toBe(2700);
+
+  await store.handle(entry(bike, "visits", "w"), "PUT", {
+    ...body,
+    mileage: 1600,
+    services: [],
+  });
+  s = await store.state();
+  expect(s.motorcycles[0].currentMileage).toBe(1600);
+  await store.handle(path, "DELETE");
+  expect((await store.state()).serviceLogs).toEqual([]);
+  await expect(
+    store.handle(path, "PUT", { ...body, services: [], otherItems: [] }),
+  ).rejects.toThrow("at least one task");
+  await store.handle("/motorcycles/" + bike.id, "DELETE");
+  expect((await get<History>("/history")).visits).toHaveLength(1);
+});
+/** The records of a phone app from before visits. */
+const beforeVisits = async (...logs: Partial<ServiceLog>[]) => {
+  const bike = await addBike(),
+    log = await logOil(bike, 1100),
+    old = new Store(memoryDb());
+  await old.replaceWith({
+    ...ids,
+    ...(await store.state()),
+    results: [],
+    visits: [],
+    serviceLogs: logs.map((l) => ({ ...log, visitId: undefined, ...l })),
+  });
+  await old.setMeta({ url: "u", token: "t", serverId: "s", checkpoint: "c" });
+  return old;
+};
+it("groups services from before visits as the server does", async () => {
+  const old = await beforeVisits(
+    { id: "2", updatedAt: "2026-12-21T00:00:00Z" },
+    { id: "1", updatedAt: "2026-12-20T00:00:00Z" },
+    { id: "3", mileageAtService: 1200 },
+  );
+  await old.upgrade();
+  await old.upgrade();
+  const { visits, serviceLogs } = await old.state();
+  expect(visits.map((v) => v.id).sort()).toEqual(["1", "3"]);
+  expect(visits.find((v) => v.id === "1")!.updatedAt).toBe(
+    "2026-12-21T00:00:00Z",
+  );
+  expect(Object.fromEntries(serviceLogs.map((l) => [l.id, l.visitId]))).toEqual(
+    { 1: "1", 2: "1", 3: "3" },
+  );
+});
+it("syncs when the server grouped a pending change differently, but not when a visit's own content is missing", async () => {
+  const old = await beforeVisits({ id: "2" });
+  await old.upgrade();
+  const state = await old.state(),
+    grouped = realServer({
+      ...state,
+      visits: [{ ...state.visits[0], id: "other" }],
+      serviceLogs: [{ ...state.serviceLogs[0], visitId: "other" }],
+    });
+  await old.setMeta({ serverId: "" });
+  await syncOnce(old, grouped.answer);
+  expect((await old.state()).visits.map((v) => v.id)).toEqual(["other"]);
+
+  const [log] = (await old.state()).serviceLogs,
+    path = `/motorcycles/${log.motorcycleId}/visits/other`;
+  await old.handle(path, "PUT", same(log, { notes: "Mine" }));
+  const synced = realServer(await old.state());
+  await old.setMeta({ serverId: "" });
+  await syncOnce(old, synced.answer);
+  synced.records = { ...synced.records, visits: [] };
+  await expect(syncOnce(old, synced.answer)).rejects.toThrow("match");
+});
+it("does not take a service added to a synced visit for one the server lost", async () => {
+  const { bike, log, state } = await syncedPhone();
+  vi.advanceTimersByTime(1000);
+  const base = "?base=" + encodeURIComponent(log.updatedAt),
+    more = same(log);
+  more.services.push({ id: "new", scheduleId: log.scheduleId });
+  await store.handle(entry(bike, "visits", log.visitId!) + base, "PUT", more);
+  await store.setMeta({ serverId: "" });
+  // Connecting looks first, before the change is sent.
+  const seen: number[] = [],
+    { answer } = realServer({
+      ...state,
+      readings: (await store.state()).readings,
+    });
+  await syncOnce(store, async (u, t, body) => {
+    seen.push(body.ops.length);
+    return body.ops.length
+      ? reply(await store.state(), body.ops, { status: "APPLIED" })
+      : answer(u, t, body);
+  });
+  expect(seen).toEqual([0, 2]);
 });
