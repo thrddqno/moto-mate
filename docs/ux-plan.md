@@ -862,6 +862,12 @@ Built on 31 December 2026, not yet deployed. B1 turned out to start on the serve
 
 **1b, snapshot safety, backups, dated readings, one due rule**
 
+Built on 31 December 2026, not yet deployed. Differences from the plan:
+
+- The last backup time is stored in the database (`backup_runs`), not in a status file, so the phone gets it with its profile.
+- A server that lost its latest checkpoint is also refused when it holds records the phone doesn't. They may have been deleted since that backup.
+- Background sync waits until the phone has connected once with the new app, because only then can the server refuse it.
+
 In this order, because each protects the next:
 
 1. *Snapshot safety.* Migration `V10`: `server_identity`, `sync_checkpoints`. Checks in `SyncService`, `local/sync.ts` and `local/store.ts`; the choice screen in `PhoneSettings.tsx`.
