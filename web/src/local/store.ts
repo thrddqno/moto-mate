@@ -433,13 +433,21 @@ export class Store {
   private async addVisits() {
     if ((await this.meta()).visits) return;
     const { serviceLogs } = await this.state(),
-      groups = groupVisits(serviceLogs.filter((l) => !l.visitId));
+      groups = new Map(
+        groupVisits(serviceLogs.filter((l) => !l.visitId)).map((logs) => [
+          logs.map((l) => l.id).sort()[0],
+          logs,
+        ]),
+      );
+    // An earlier version kept the server's visit IDs, but not the visits.
+    for (const l of serviceLogs)
+      if (l.visitId)
+        groups.set(l.visitId, [...(groups.get(l.visitId) ?? []), l]);
     await this.db.write([
-      ...groups.flatMap((logs) => {
+      ...[...groups].flatMap(([id, logs]) => {
         const [first] = logs,
-          sorted = (key: "id" | "createdAt" | "updatedAt") =>
-            logs.map((l) => l[key]).sort(),
-          id = sorted("id")[0];
+          sorted = (key: "createdAt" | "updatedAt") =>
+            logs.map((l) => l[key]).sort();
         return [
           put("visit", id, {
             id,

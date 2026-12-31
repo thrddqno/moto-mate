@@ -908,16 +908,17 @@ it("groups services from before visits as the server does", async () => {
     { id: "2", updatedAt: "2026-12-21T00:00:00Z" },
     { id: "1", updatedAt: "2026-12-20T00:00:00Z" },
     { id: "3", mileageAtService: 1200 },
+    { id: "4", visitId: "theirs" },
   );
   await old.upgrade();
   await old.upgrade();
   const { visits, serviceLogs } = await old.state();
-  expect(visits.map((v) => v.id).sort()).toEqual(["1", "3"]);
+  expect(visits.map((v) => v.id).sort()).toEqual(["1", "3", "theirs"]);
   expect(visits.find((v) => v.id === "1")!.updatedAt).toBe(
     "2026-12-21T00:00:00Z",
   );
   expect(Object.fromEntries(serviceLogs.map((l) => [l.id, l.visitId]))).toEqual(
-    { 1: "1", 2: "1", 3: "3" },
+    { 1: "1", 2: "1", 3: "3", 4: "theirs" },
   );
 });
 it("syncs when the server grouped a pending change differently, but not when a visit's own content is missing", async () => {
