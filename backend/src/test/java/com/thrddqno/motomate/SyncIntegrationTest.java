@@ -301,6 +301,18 @@ class SyncIntegrationTest {
         assertEquals("REJECTED", result(sync(entry("SAVE_FUEL", id, 1, ",\"force\":true").replace("3.456", "0")), 0));
     }
 
+    /** Undo right after saving sends back the time the save answered with. */
+    @Test
+    void whatWasJustSavedCanBeDeletedAtOnce() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            String id = UUID.randomUUID().toString();
+            String saved = mvc.perform(put("/api/v1/motorcycles/" + bike + "/fuel/" + id).with(csrf().asHeader())
+                            .contentType(MediaType.APPLICATION_JSON).content(body("FUEL", 1500)))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            site("DELETE", "FUEL", id, JsonPath.read(saved, "$.data.updatedAt"), false, "").andExpect(status().isOk());
+        }
+    }
+
     private void assertRemovedBikeIn(String json, String at, String log) {
         assertEquals(1, JsonPath.<List<?>>read(json, at + "removedBikes[?(@.id=='" + bike + "')]").size());
         assertEquals(1, JsonPath.<List<?>>read(json, at + "serviceLogs[?(@.id=='" + log + "')]").size());

@@ -4,6 +4,7 @@ import com.thrddqno.motomate.exception.ConflictException;
 import com.thrddqno.motomate.exception.SupersededException;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -13,6 +14,11 @@ import java.util.UUID;
  * @param force the person has seen the other version and chose this one
  */
 public record Change(UUID id, Instant at, Instant base, boolean force) {
+
+    /** The database keeps microseconds, and what is answered must equal what is stored. */
+    public Change {
+        at = at.truncatedTo(ChronoUnit.MICROS);
+    }
 
     public static Change create(UUID id, Instant at) {
         return new Change(id, at, null, false);
