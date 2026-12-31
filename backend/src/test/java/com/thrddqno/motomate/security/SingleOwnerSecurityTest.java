@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.Authentication;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.test.context.web.WebAppConfiguration;
@@ -59,6 +60,7 @@ class SingleOwnerSecurityTest {
     static class Probe {
         @GetMapping("/api/v1/probe") String get(Authentication auth) { return auth.getName(); }
         @PostMapping("/api/v1/probe") String post(Authentication auth) { return auth.getName(); }
+        @GetMapping("/api/v1/auth/csrf") String csrf(org.springframework.security.web.csrf.CsrfToken token) { return token.getToken(); }
         @PostMapping("/api/v1/sync") String sync(Authentication auth) { return auth.getName(); }
     }
     @Autowired WebApplicationContext context;
@@ -74,6 +76,26 @@ class SingleOwnerSecurityTest {
     @Test void writeWithCsrfUsesOwner() throws Exception {
         mvc.perform(post("/api/v1/probe").with(csrf().asHeader()))
                 .andExpect(status().isOk()).andExpect(content().string("fixture-owner"));
+    }
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD) // csrf() in other tests swaps out the cookie store
+    @Test void oneTokenCoversSeveralWritesWithReadsBetween() throws Exception {
+        var issued = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse();
+        String token = issued.getContentAsString();
+        var cookie = issued.getCookie("XSRF-TOKEN");
+        for (int i = 0; i < 3; i++) {
+            // A Set-Cookie here would replace or delete the browser's token, so its next write would fail.
+            mvc.perform(get("/api/v1/probe").cookie(cookie))
+                    .andExpect(status().isOk()).andExpect(cookie().doesNotExist("XSRF-TOKEN"));
+            mvc.perform(post("/api/v1/probe").cookie(cookie).header("X-XSRF-TOKEN", token))
+                    .andExpect(status().isOk()).andExpect(cookie().doesNotExist("XSRF-TOKEN"));
+        }
+    }
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD) // csrf() in other tests swaps out the cookie store
+    @Test void writeWithAWrongTokenIsRejected() throws Exception {
+        var cookie = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse().getCookie("XSRF-TOKEN");
+        mvc.perform(post("/api/v1/probe").cookie(cookie)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/probe").cookie(cookie).header("X-XSRF-TOKEN", "wrong")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/probe").header("X-XSRF-TOKEN", cookie.getValue())).andExpect(status().isForbidden());
     }
     @Test void foreignOriginIsRejected() throws Exception {
         mvc.perform(get("/api/v1/probe").header("Origin", "https://untrusted.example"))

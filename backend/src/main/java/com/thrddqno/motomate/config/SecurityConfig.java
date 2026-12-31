@@ -22,6 +22,7 @@ import org.springframework.security.config.annotation.web.configurers.ExceptionH
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
@@ -87,7 +88,10 @@ public class SecurityConfig implements WebMvcConfigurer {
 
                 csrf
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                        .csrfTokenRequestHandler(requestHandler);
+                        .csrfTokenRequestHandler(requestHandler)
+                        // Every request authenticates afresh here, and the default treats each one as a new
+                        // login and deletes the token cookie. Writes still need a matching cookie and header.
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy());
             })
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .exceptionHandling(this::jsonErrors)
