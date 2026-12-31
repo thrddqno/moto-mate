@@ -1022,6 +1022,12 @@ Built on 31 December 2026, not yet deployed. Differences from the plan:
 - One amber button per page.
 - Main figures are readable outdoors at midday, checked on the phone.
 
+*As built.*
+- Field borders went from about 2:1 to at least 3.2:1. `contrast.spec.ts` checks them and the chart colours.
+- Three old browser specs tested pages that no longer exist. `tests/app.spec.ts` replaces them: every page at five widths in both themes, with a long bike name and 48 px targets on phones, plus failed saves, incomplete forms and keyboard use.
+- A refusal the server explains (such as a future date) is still shown in its words, because they are written for people. Failures (500 and up) and lost connections are not.
+- Readability outdoors is still unchecked. It needs the phone.
+
 ---
 
 ## 9. Not doing, and not verified

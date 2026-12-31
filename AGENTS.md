@@ -41,7 +41,7 @@
 
 - PostgreSQL schema is `moto_mate`.
 - JPA runs with `ddl-auto: validate`; schema changes belong in Flyway migrations under `backend/src/main/resources/db/migration/`.
-- Entities for `User`, `Motorcycle`, `MaintenanceSchedule`, and `ServiceLog` use `@SQLRestriction("deleted_at IS NULL")`. Preserve soft-delete behavior instead of hard-deleting unless the task says otherwise.
+- Entities for `User`, `Motorcycle`, `MaintenanceSchedule`, `ServiceLog`, `OdometerReading`, `FuelFill` and `ServiceVisit` use `@SQLRestriction("deleted_at IS NULL")`. Preserve soft-delete behavior instead of hard-deleting unless the task says otherwise.
 
 ## Firebase Quirks
 
@@ -52,9 +52,11 @@
 ## Current Product Behavior To Preserve
 
 - `IntervalType.BOTH` means mileage and date are both tracked; due status is whichever threshold is reached first.
+- A service belongs to a visit (`VisitService`), which also holds other work and the total. The UI saves whole visits. Single-service requests from older phones must keep working: `VisitService.place` finds them a visit.
 - Logging service updates `lastServiceMileage`, `lastServiceDate`, and recalculates next due values from the logged event.
 - Reminders come from the phone (`src/local/reminders.ts`). The server's old daily job reached nobody and was removed.
 - Due status, the current odometer and last done are defined once per side, in `MaintenanceRules`/`RecalculationService` and `src/local/rules.ts`. Both run `backend/src/test/resources/rules-cases.json`.
+- Fuel economy is worked out once, in `web/src/fuel.ts`, for site and phone. Its cases are in the same `rules-cases.json`.
 - The phone refuses a server that lacks its records (`SyncStateService`, `src/local/sync.ts`). Never weaken those checks.
 - The current backend includes optional service-log `cost` and user notification threshold fields even though `PLAN.md` contains stale discussion around those areas. Do not remove them as "cleanup" unless asked.
 
@@ -69,7 +71,8 @@
 
 - Existing backend coverage is mostly service-level Mockito tests plus one `@SpringBootTest` smoke test.
 - For backend business logic changes, add or update focused service tests first; that matches the existing suite and is the fastest verification path.
-- Web tests run with Vitest: `npx vitest run` from `web/`.
+- Web tests run with Vitest: `npx vitest run` from `web/`. Browser tests with a pretend server: `npx playwright test`.
+- Read `web/DESIGN.md` before changing pages, and `docs/ux-plan.md` for why they are as they are.
 
 ## Practical Workflow
 

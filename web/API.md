@@ -1,4 +1,4 @@
-# Frontend API reference
+# API used by the site and the app
 All paths below are prefixed /api/v1. Responses use {success,message,data,errors?}. Nullable DTO fields may be omitted. Cursor pages contain {content,nextCursor,hasMore,pageSize}. Exact response interfaces live in src/types.ts; authentication returns {uid,email,displayName}.
 
 | Method | Path | Request | Response data |
@@ -18,11 +18,18 @@ All paths below are prefixed /api/v1. Responses use {success,message,data,errors
 | POST | /motorcycles/{id}/schedules | templateId, intervalType, intervalMileage?, intervalDays? | Schedule |
 | PUT | /motorcycles/{id}/schedules/{scheduleId} | intervalType?, intervalMileage?, intervalDays?, isActive? | Schedule |
 | DELETE | /motorcycles/{id}/schedules/{scheduleId} | none | null |
-| POST | /motorcycles/{id}/logs | scheduleId, dateOfService, mileageAtService, cost?, notes? | ServiceLog |
+| GET | /history | none | {removedBikes,serviceLogs,readings,fuel,visits}, of every bike |
+| PUT | /motorcycles/{id}/visits/{visitId} | dateOfService, mileage, total?, notes?, services [{id,scheduleId,cost?,notes?}], otherItems [{name,cost?,notes?}] | Visit |
+| PUT | /motorcycles/{id}/fuel/{fuelId} | mileage, dateFilled, litres, paid?, fullTank, missedBefore, notes? | FuelFill |
+| PUT | /motorcycles/{id}/readings/{readingId} | mileage, dateRead | OdometerReading |
+| DELETE | /motorcycles/{id}/visits, fuel or readings/{entryId} | base | null |
+| POST | /motorcycles/{id}/logs | scheduleId, dateOfService, mileageAtService, cost?, notes? | ServiceLog, in a visit of its own. Not used by the site any more. |
 | GET | /service-logs | motorcycleId?, templateName?, cursor?, size | cursor page ServiceLog |
 | GET | /templates | category?, cursor?, size | cursor page MaintenanceTemplate |
 | GET | /users/me | none | UserProfile |
 | PUT | /users/me/notification-settings | reminderThresholdDays (1–30), reminderThresholdPercent (1–50) | UserProfile |
+
+**Saving entries.** The client chooses the ID, so a repeated PUT changes nothing. When editing, `?base=` is the `updatedAt` the change was made from. If the entry was deleted since (or, for DELETE, changed since) the answer is 409; `&force=true` goes ahead anyway. A visit is replaced whole: services left out of the list are deleted. `total` is returned only when it differs from the sum of the costs.
 
 All requests include credentials. State-changing requests first obtain CSRF and send X-XSRF-TOKEN. No bearer header is used. No device-token endpoint is called.
 
