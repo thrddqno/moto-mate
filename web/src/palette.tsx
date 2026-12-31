@@ -4,6 +4,7 @@ import { Command } from "cmdk";
 import {
   Bike,
   BookOpen,
+  Fuel,
   Gauge,
   Search as CommandIcon,
   Wrench,
@@ -51,6 +52,12 @@ export function PaletteButton({ collapsed = false }: { collapsed?: boolean }) {
     {
       heading: "Record",
       items: [
+        {
+          id: "fuel",
+          name: "Log fuel",
+          icon: Fuel,
+          go: () => open({ kind: "fuel", bike: bike?.id }),
+        },
         {
           id: "log",
           name: "Log service",

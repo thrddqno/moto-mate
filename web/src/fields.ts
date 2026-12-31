@@ -171,6 +171,43 @@ export const odometerFields: Field[] = [
     },
   },
 ];
+export const fuelFields = {
+  mileage: {
+    name: "mileage",
+    label: "Odometer (km)",
+    type: "number",
+    required: true,
+    min: 0,
+  },
+  litres: {
+    name: "litres",
+    label: "Litres",
+    type: "number",
+    required: true,
+    min: 0.001,
+    max: 9999,
+    step: "0.001",
+    inputMode: "decimal",
+  },
+  paid: {
+    name: "paid",
+    label: "Paid (₱)",
+    type: "number",
+    min: 0,
+    step: "0.01",
+    inputMode: "decimal",
+  },
+  dateFilled: {
+    name: "dateFilled",
+    label: "Date",
+    type: "date",
+    required: true,
+    get max() {
+      return today();
+    },
+  },
+  notes: { name: "notes", label: "Notes", type: "notes" },
+} satisfies Record<string, Field>;
 export const logFields: Field[] = [
   {
     name: "dateOfService",

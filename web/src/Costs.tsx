@@ -8,11 +8,12 @@ import { BikeScope } from "./History";
 import { LoadError, NoBike } from "./Maintenance";
 import { PageHeader, PageLoading } from "./page";
 import { useBikeName, useHistory } from "./queries";
+import { SettingsRow } from "./settings";
 import { Empty, Rows, Section } from "./ui";
 import { MonthChart, Panel } from "./visuals";
 
 export function Costs() {
-  const { bike } = useApp(),
+  const { bike, bikes, open } = useApp(),
     history = useHistory(),
     bikeName = useBikeName(),
     [chosen, setAll] = useState(false),
@@ -20,6 +21,12 @@ export function Costs() {
   const logs = (history.data?.serviceLogs ?? []).filter(
       (l) => all || l.motorcycleId === bike.id,
     ),
+    fills = (history.data?.fuel ?? [])
+      .filter((f) => all || f.motorcycleId === bike.id)
+      .sort(
+        (a, b) =>
+          b.dateFilled.localeCompare(a.dateFilled) || b.mileage - a.mileage,
+      ),
     paid = visitsOf(logs).filter((v) => v.total != null),
     year = today().slice(0, 4),
     thisYear = paid
@@ -41,19 +48,58 @@ export function Costs() {
           </div>
           {!bike && !logs.length ? (
             <NoBike />
-          ) : !paid.length ? (
+          ) : !paid.length && !fills.length ? (
             <Empty icon={Fuel}>
-              No costs yet. Add what you paid when you log a service.
+              No fuel or costs yet. Log a fill-up, or add what you paid to a
+              service.
             </Empty>
           ) : (
             <div className="grid items-start gap-6 lg:grid-cols-2">
               <Panel>
-                <p>Spent in {year}</p>
+                <p>Services in {year}</p>
                 <p className="mb-4 font-display text-4xl text-foreground">
                   {money(thisYear)}
                 </p>
                 <MonthChart logs={logs} spend />
               </Panel>
+              <Section title="Fill-ups">
+                {fills.length ? (
+                  <div className="md:rounded-lg md:border">
+                    <Rows>
+                      {fills.map((f) => (
+                        <SettingsRow
+                          key={f.id}
+                          label={
+                            date(f.dateFilled) +
+                            ", " +
+                            number(f.mileage) +
+                            " km"
+                          }
+                          detail={
+                            f.litres +
+                            " L" +
+                            (f.fullTank ? "" : ", partial fill") +
+                            (all ? " · " + bikeName(f.motorcycleId) : "")
+                          }
+                          value={f.paid == null ? undefined : money(f.paid)}
+                          onClick={
+                            bikes.some((b) => b.id === f.motorcycleId)
+                              ? () =>
+                                  open({
+                                    kind: "fuel",
+                                    bike: f.motorcycleId,
+                                    fuel: f,
+                                  })
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </Rows>
+                  </div>
+                ) : (
+                  <Empty icon={Fuel}>No fill-ups yet.</Empty>
+                )}
+              </Section>
               <Section title="Services paid for">
                 <div className="md:rounded-lg md:border">
                   <Rows>

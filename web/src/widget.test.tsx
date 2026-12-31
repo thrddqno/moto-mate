@@ -23,6 +23,7 @@ vi.mock("./api", () => ({
       ? {
           removedBikes: [],
           serviceLogs: [],
+          fuel: [],
           readings: phone.bikes.map((b) => ({
             id: b.id,
             motorcycleId: b.id,
@@ -97,6 +98,10 @@ it("opens the form for the widget's bike", async () => {
 it("logs a service when that is picked", async () => {
   await tapWidget([click, nmax], "b", "Log service");
   expect(await screen.findByLabelText("Service date")).toBeTruthy();
+});
+it("logs fuel when that is picked", async () => {
+  await tapWidget([click, nmax], "b", "Log fuel");
+  expect(await screen.findByLabelText("Litres")).toBeTruthy();
 });
 it("asks which bike when the widget has none", async () => {
   await tapWidget([click, nmax]);

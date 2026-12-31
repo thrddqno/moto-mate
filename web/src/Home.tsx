@@ -376,6 +376,13 @@ export function QuickActions() {
   return (
     <div className="fixed inset-x-0 bottom-[calc(76px+var(--safe-bottom))] z-10 flex gap-2 bg-background px-4 pt-2 pb-3 md:hidden">
       <Button
+        className="h-14 flex-[1.2]"
+        onClick={() => open({ kind: "fuel", bike: bike.id })}
+      >
+        Log fuel
+      </Button>
+      <Button
+        variant="secondary"
         className="h-14 flex-1"
         onClick={() => open({ kind: "log", bike: bike.id })}
       >

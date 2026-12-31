@@ -67,6 +67,7 @@ const answer = (status: string) => async (r: { data: { ops: Op[] } }) => ({
       serviceLogs: [],
       templates: [],
       readings: [],
+      fuel: [],
       deletedIds: [],
       serverId: "s",
       checkpoint: "c",

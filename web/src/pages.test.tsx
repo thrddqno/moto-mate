@@ -83,6 +83,7 @@ const data = vi.hoisted(() => ({
   items: [] as { status: string }[],
   logs: [] as unknown[],
   readings: [] as unknown[],
+  fuel: [] as unknown[],
   removed: [] as unknown[],
 }));
 vi.mock("./api", () => ({
@@ -99,6 +100,7 @@ vi.mock("./api", () => ({
             removedBikes: data.removed,
             serviceLogs: data.logs,
             readings: data.readings,
+            fuel: data.fuel,
           }
         : { email: "owner@example.test" },
   all: async (path: string) =>
@@ -126,6 +128,7 @@ beforeEach(() => {
     items: [item(oil, 1240), item(gear, 3000)],
     logs: [log("l1")],
     readings: [read(14250, 0)],
+    fuel: [],
     removed: [],
   });
   vi.stubGlobal("matchMedia", () => ({

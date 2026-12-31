@@ -175,11 +175,37 @@ export interface ServiceLog {
   updatedAt: string;
 }
 
+export interface FuelFill {
+  id: string;
+  motorcycleId: string;
+  mileage: number;
+  dateFilled: string;
+  litres: number;
+  paid: number | null;
+  fullTank: boolean;
+  /** A fill-up before this one was not logged. */
+  missedBefore: boolean;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveFuelRequest {
+  mileage: number;
+  dateFilled: string;
+  litres: number;
+  paid?: number;
+  fullTank: boolean;
+  missedBefore: boolean;
+  notes?: string;
+}
+
 /** Every entry of every bike, also of removed ones. */
 export interface History {
   removedBikes: Motorcycle[];
   serviceLogs: ServiceLog[];
   readings: OdometerReading[];
+  fuel: FuelFill[];
 }
 
 export interface CreateServiceLogRequest {

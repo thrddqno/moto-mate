@@ -18,7 +18,7 @@ export type SyncBody = {
   history?: true;
   restore?: Pick<
     State,
-    "motorcycles" | "schedules" | "serviceLogs" | "readings"
+    "motorcycles" | "schedules" | "serviceLogs" | "readings" | "fuel"
   >;
 };
 export type Send = (
@@ -75,7 +75,12 @@ async function ask(store: Store, send: Send, body: SyncBody) {
     ].every(Array.isArray)
   )
     throw new Error("The server gave an unexpected answer (" + status + ")");
-  if (!snapshot.serverId || !snapshot.deletedIds || !snapshot.readings)
+  if (
+    !snapshot.serverId ||
+    !snapshot.deletedIds ||
+    !snapshot.readings ||
+    !snapshot.fuel
+  )
     throw new Error("Update your server first. It is older than this app.");
   const answered = new Set(snapshot.results.map((r) => r.id));
   if (!body.ops.every((op) => answered.has(op.id)))
@@ -167,6 +172,8 @@ export async function sendRecords(store: Store, send: Send, from?: SavedCopy) {
       schedules: rest(s.schedules),
       serviceLogs: rest(s.serviceLogs),
       readings: rest(s.readings),
+      // Missing in a copy saved before fuel existed.
+      fuel: rest(s.fuel ?? []),
     },
   });
   if (!snapshot) throw new Error("The server gave an unexpected answer (409)");

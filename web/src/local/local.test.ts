@@ -151,8 +151,11 @@ it("lets a service from the past change neither the odometer nor a later one's d
   expect((await oilOf(bike)).nextDueMileage).toBe(3200);
   expect((await store.state()).motorcycles[0].currentMileage).toBe(1000);
 });
-const entry = (bike: Motorcycle, kind: "logs" | "readings", id: string) =>
-  `/motorcycles/${bike.id}/${kind}/${id}`;
+const entry = (
+  bike: Motorcycle,
+  kind: "logs" | "readings" | "fuel",
+  id: string,
+) => `/motorcycles/${bike.id}/${kind}/${id}`;
 it("puts every due point back when a mistyped entry is corrected or deleted", async () => {
   const bike = await addBike(),
     due = (await oilOf(bike)).nextDueMileage,
@@ -480,13 +483,16 @@ function realServer(records: State, extra: { deletedIds?: string[] } = {}) {
         "schedules",
         "serviceLogs",
         "readings",
+        "fuel",
       ] as const) {
         const have = new Set(s.records[kind].map((x) => x.id));
         s.records = {
           ...s.records,
           [kind]: [
             ...s.records[kind],
-            ...body.restore[kind].filter((x) => !have.has(x.id)),
+            ...(body.restore[kind] as { id: string }[]).filter(
+              (x) => !have.has(x.id),
+            ),
           ],
         };
       }
@@ -511,6 +517,7 @@ const none = async (): Promise<State> => ({
   schedules: [],
   serviceLogs: [],
   readings: [],
+  fuel: [],
 });
 /** A synced phone with one bike and one service, and an odometer reading still waiting. */
 async function syncedPhone() {
@@ -761,4 +768,45 @@ it("keeps the history of a removed bike, here and from the server", async () => 
   expect(history.readings).toHaveLength(1);
   // It no longer counts as one of the phone's bikes.
   expect((await store.state()).motorcycles).toEqual([]);
+});
+const fill = (mileage: number, more = {}) => ({
+  mileage,
+  dateFilled: "2026-12-29",
+  litres: 3.456,
+  paid: 210.5,
+  fullTank: true,
+  missedBefore: false,
+  ...more,
+});
+it("saves fuel once however often it is sent, and lets it raise the odometer", async () => {
+  const bike = await addBike(1000);
+  vi.advanceTimersByTime(1000);
+  await store.handle(entry(bike, "fuel", "f"), "PUT", fill(1200));
+  await store.handle(entry(bike, "fuel", "f"), "PUT", fill(1200));
+  // This morning's, entered later.
+  await store.handle(entry(bike, "fuel", "g"), "PUT", fill(1100));
+  let s = await store.state();
+  expect(s.fuel).toHaveLength(2);
+  expect(s.motorcycles[0].currentMileage).toBe(1200);
+  await store.handle(entry(bike, "fuel", "f"), "DELETE");
+  s = await store.state();
+  expect(s.motorcycles[0].currentMileage).toBe(1100);
+  expect((await store.outbox()).at(-1)!.op.type).toBe("DELETE_FUEL");
+  await expect(
+    store.handle(entry(bike, "fuel", "h"), "PUT", fill(1, { litres: 0 })),
+  ).rejects.toThrow("Litres");
+  await store.handle("/motorcycles/" + bike.id, "DELETE");
+  expect((await get<History>("/history")).fuel).toHaveLength(1);
+});
+it("does not lose fuel to a server that lacks it", async () => {
+  const bike = await syncedPhone();
+  void bike;
+  const { id } = (await store.state()).motorcycles[0];
+  await store.handle(`/motorcycles/${id}/fuel/f`, "PUT", fill(1200));
+  const server = realServer(await store.state());
+  await store.setMeta({ serverId: "", checkpoint: "" });
+  await syncOnce(store, server.answer);
+  server.records = { ...server.records, fuel: [] };
+  await expect(syncOnce(store, server.answer)).rejects.toThrow("match");
+  expect((await store.state()).fuel).toHaveLength(1);
 });

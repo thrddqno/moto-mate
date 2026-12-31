@@ -1,6 +1,7 @@
 import type {
   DashboardItem,
   DashboardStatus,
+  FuelFill,
   MaintenanceTemplate,
   Motorcycle,
   OdometerReading,
@@ -50,27 +51,31 @@ export function withOdometer(
   bike: Motorcycle,
   readings: OdometerReading[],
   logs: ServiceLog[],
+  fuel: FuelFill[],
 ): Motorcycle {
-  const own = readings.filter((r) => r.motorcycleId === bike.id),
-    services = logs
-      .filter((l) => l.motorcycleId === bike.id)
-      .map((l) => ({
-        date: l.dateOfService,
-        enteredAt: l.createdAt,
-        mileage: l.mileageAtService,
-        standalone: false,
-      }));
+  const own = (x: { motorcycleId: string }) => x.motorcycleId === bike.id;
   return {
     ...bike,
     currentMileage:
       currentOdometer([
-        ...own.map((r) => ({
+        ...readings.filter(own).map((r) => ({
           date: r.dateRead,
           enteredAt: r.createdAt,
           mileage: r.mileage,
           standalone: true,
         })),
-        ...services,
+        ...logs.filter(own).map((l) => ({
+          date: l.dateOfService,
+          enteredAt: l.createdAt,
+          mileage: l.mileageAtService,
+          standalone: false,
+        })),
+        ...fuel.filter(own).map((f) => ({
+          date: f.dateFilled,
+          enteredAt: f.createdAt,
+          mileage: f.mileage,
+          standalone: false,
+        })),
       ]) ?? bike.initialMileage,
   };
 }

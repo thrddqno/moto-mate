@@ -118,8 +118,14 @@ function Actions() {
       >
         Update odometer
       </Button>
-      <Button onClick={() => open({ kind: "log", bike: bike.id })}>
+      <Button
+        variant="outline"
+        onClick={() => open({ kind: "log", bike: bike.id })}
+      >
         Log service
+      </Button>
+      <Button onClick={() => open({ kind: "fuel", bike: bike.id })}>
+        Log fuel
       </Button>
     </div>
   );

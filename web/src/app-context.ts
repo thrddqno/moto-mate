@@ -1,17 +1,23 @@
 import { createContext, useContext } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { parentOf } from "./destinations";
-import type { Motorcycle, OdometerReading, ServiceLog } from "./types";
+import type {
+  FuelFill,
+  Motorcycle,
+  OdometerReading,
+  ServiceLog,
+} from "./types";
 
 /** A form to open over the page. */
 export type Editor = {
-  kind: "log" | "mileage";
+  kind: "log" | "mileage" | "fuel";
   bike?: string;
   /** The task to start a service with. */
   scheduleId?: string;
   /** Edits this entry instead of adding one. */
   log?: ServiceLog;
   reading?: OdometerReading;
+  fuel?: FuelFill;
   /** From the home screen widget: ask for the bike unless it is known. */
   choose?: boolean;
   /** From the widget too: first ask what to log. */

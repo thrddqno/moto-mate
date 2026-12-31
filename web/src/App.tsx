@@ -13,14 +13,14 @@ import {
 } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast, Toaster } from "sonner";
-import { Compass, Gauge, Wrench } from "lucide-react";
+import { Compass, Fuel, Gauge, Wrench } from "lucide-react";
 import { AppContext, useApp, type Editor } from "./app-context";
 import { isApp, request } from "./api";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { Costs } from "./Costs";
 import { movedTo } from "./destinations";
-import { OdometerForm, ServiceForm } from "./forms";
+import { FuelForm, OdometerForm, ServiceForm } from "./forms";
 import { number } from "./format";
 import { HistoryPage } from "./History";
 import { Home, QuickActions } from "./Home";
@@ -87,7 +87,9 @@ function Shell({ theme, onTheme }: { theme: string; onTheme: () => void }) {
   // Until chosen, the sidebar folds where space is short.
   const [sidebar, setSidebar] = useState(localStorage.getItem("sidebar")),
     collapsed = sidebar ? sidebar === "collapsed" : tablet,
-    [editor, open] = useState<Editor | null>(null),
+    [editor, setEditor] = useState<Editor | null>(null),
+    // A new number for each form opened, so none starts with what another had.
+    [opened, count] = useState(0),
     [chosen, choose] = useState(localStorage.getItem("bike"));
   const query = useBikes(),
     bikes = query.data,
@@ -96,7 +98,10 @@ function Shell({ theme, onTheme }: { theme: string; onTheme: () => void }) {
     () => ({
       bikes: bikes ?? [],
       bike,
-      open,
+      open: (e: Editor) => {
+        setEditor(e);
+        count((n) => n + 1);
+      },
       selectBike: (id: string) => {
         localStorage.setItem("bike", id);
         choose(id);
@@ -108,7 +113,7 @@ function Shell({ theme, onTheme }: { theme: string; onTheme: () => void }) {
     if (!isApp) return;
     const listening = import("./local/widget").then((x) =>
       x.onWidgetTap(({ bike }) =>
-        open({ kind: "log", bike, choose: true, pick: true }),
+        setEditor({ kind: "log", bike, choose: true, pick: true }),
       ),
     );
     return () => void listening.then((x) => x?.remove());
@@ -221,14 +226,18 @@ function Shell({ theme, onTheme }: { theme: string; onTheme: () => void }) {
           {editor && (
             <EditorOverlay
               editor={editor}
-              close={() => open(null)}
+              opened={opened}
+              close={() => setEditor(null)}
               bikes={query}
             />
           )}
           <Toaster
             expand={isApp}
             toastOptions={{
-              classNames: { description: "text-muted-foreground!" },
+              classNames: {
+                description: "text-muted-foreground!",
+                actionButton: "max-md:h-12! max-md:px-5! max-md:text-base!",
+              },
             }}
             position={phone ? "top-center" : "bottom-right"}
             mobileOffset={{ top: "calc(16px + var(--safe-top))" }}
@@ -271,10 +280,12 @@ function Moved({ to, bike }: { to: string; bike?: string }) {
 
 function EditorOverlay({
   editor,
+  opened,
   close,
   bikes: query,
 }: {
   editor: Editor;
+  opened: number;
   close: () => void;
   bikes: ReturnType<typeof useBikes>;
 }) {
@@ -286,9 +297,13 @@ function EditorOverlay({
       ? editor.log
         ? "Edit service"
         : "Log service"
-      : editor.reading
-        ? "Edit reading"
-        : "Update odometer";
+      : editor.kind === "fuel"
+        ? editor.fuel
+          ? "Edit fill-up"
+          : "Log fuel"
+        : editor.reading
+          ? "Edit reading"
+          : "Update odometer";
   return (
     <Overlay title={title} close={close}>
       {(close) => {
@@ -297,6 +312,14 @@ function EditorOverlay({
             <div className="grid gap-2">
               {bike && <p>For {bike.name}</p>}
               <Button
+                className="h-14"
+                onClick={() => open({ ...editor, kind: "fuel", pick: false })}
+              >
+                <Fuel />
+                Log fuel
+              </Button>
+              <Button
+                variant="secondary"
                 className="h-14"
                 onClick={() => open({ ...editor, pick: false })}
               >
@@ -363,14 +386,12 @@ function EditorOverlay({
           close,
         };
         return editor.kind === "mileage" ? (
-          <OdometerForm
-            key={(editor.reading?.id ?? "") + shared.bikeId}
-            reading={editor.reading}
-            {...shared}
-          />
+          <OdometerForm key={opened} reading={editor.reading} {...shared} />
+        ) : editor.kind === "fuel" ? (
+          <FuelForm key={opened} fuel={editor.fuel} {...shared} />
         ) : (
           <ServiceForm
-            key={(editor.log?.id ?? "") + shared.bikeId}
+            key={opened}
             scheduleId={editor.scheduleId}
             log={editor.log}
             {...shared}

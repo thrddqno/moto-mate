@@ -5,12 +5,14 @@ import type {
   CreateScheduleRequest,
   CreateServiceLogRequest,
   CursorPageResponse,
+  FuelFill,
   History,
   DashboardResponse,
   MaintenanceTemplate,
   Motorcycle,
   MotorcycleDetail,
   OdometerReading,
+  SaveFuelRequest,
   Schedule,
   ServiceLog,
   UpdateMotorcycleRequest,
@@ -43,6 +45,8 @@ export type Op = {
     | "DELETE_LOG"
     | "SAVE_READING"
     | "DELETE_READING"
+    | "SAVE_FUEL"
+    | "DELETE_FUEL"
     | "UPDATE_NOTIFICATION_SETTINGS";
   targetId?: string;
   bikeId?: string;
@@ -54,19 +58,21 @@ export type Op = {
   /** The person saw the other version and chose this one. */
   force?: boolean;
   /** Kept on the phone: the server's version, when it asks which to keep. Null if deleted there. */
-  conflict?: { current: ServiceLog | OdometerReading | null };
+  conflict?: { current: Entry | null };
 };
+type Entry = ServiceLog | OdometerReading | FuelFill;
 export type Snapshot = {
   results: {
     id: string;
     status: "APPLIED" | "SUPERSEDED" | "REJECTED" | "CONFLICT";
     message: string | null;
-    current?: ServiceLog | OdometerReading | null;
+    current?: Entry | null;
   }[];
   motorcycles: Motorcycle[];
   schedules: Schedule[];
   serviceLogs: ServiceLog[];
   readings: OdometerReading[];
+  fuel: FuelFill[];
   templates: MaintenanceTemplate[];
   profile: UserProfile;
   /** Records the snapshot leaves out because they were deleted. */
@@ -82,7 +88,14 @@ export type State = Omit<
 > & { removed: History };
 export type OutboxRow = { seq: number; op: Op; error: string | null };
 type Kind =
-  "bike" | "schedule" | "log" | "reading" | "template" | "profile" | "removed";
+  | "bike"
+  | "schedule"
+  | "log"
+  | "reading"
+  | "fuel"
+  | "template"
+  | "profile"
+  | "removed";
 
 const defaultProfile: UserProfile = {
   email: "",
@@ -92,7 +105,12 @@ const defaultProfile: UserProfile = {
   reminderThresholdDays: 7,
   reminderThresholdPercent: 10,
 };
-const nothing: History = { removedBikes: [], serviceLogs: [], readings: [] };
+const nothing: History = {
+  removedBikes: [],
+  serviceLogs: [],
+  readings: [],
+  fuel: [],
+};
 const put = (kind: Kind, id: string, data: unknown): Statement => ({
   statement: "INSERT OR REPLACE INTO records (kind, id, data) VALUES (?, ?, ?)",
   values: [kind, id, JSON.stringify(data)],
@@ -132,7 +150,7 @@ function settled(
   return {
     ...s,
     motorcycles: s.motorcycles.map((b) =>
-      b.id === bikeId ? withOdometer(b, s.readings, s.serviceLogs) : b,
+      b.id === bikeId ? withOdometer(b, s.readings, s.serviceLogs, s.fuel) : b,
     ),
     schedules: s.schedules.map((x) =>
       scheduleIds.includes(x.id)
@@ -168,6 +186,7 @@ function difference(before: State, after: State): Statement[] {
       ["schedule", "schedules"],
       ["log", "serviceLogs"],
       ["reading", "readings"],
+      ["fuel", "fuel"],
     ] as const
   ).flatMap(([kind, list]) => {
     const old = new Map<string, unknown>(before[list].map((x) => [x.id, x])),
@@ -211,6 +230,7 @@ const replaceRecords = (
   ...s.schedules.map((x) => put("schedule", x.id, x)),
   ...s.serviceLogs.map((x) => put("log", x.id, x)),
   ...s.readings.map((x) => put("reading", x.id, x)),
+  ...s.fuel.map((x) => put("fuel", x.id, x)),
   ...s.templates.map((x) => put("template", x.id, x)),
   put("profile", "me", s.profile),
   put("removed", "all", s.removed ?? nothing),
@@ -222,6 +242,7 @@ const kinds = [
   ["schedules", "task"],
   ["serviceLogs", "service"],
   ["readings", "odometer reading"],
+  ["fuel", "fill-up"],
 ] as const;
 type Kinds = (typeof kinds)[number][0];
 type Found = { kind: Kinds; id: string };
@@ -325,9 +346,11 @@ export class Store {
       schedules: of<Schedule>("schedule").sort(newestFirst),
       serviceLogs: of<ServiceLog>("log").sort(newestFirst),
       readings: of<OdometerReading>("reading").sort(newestFirst),
+      fuel: of<FuelFill>("fuel").sort(newestFirst),
       templates: templates.length ? templates : systemTemplates,
       profile: of<UserProfile>("profile")[0] ?? defaultProfile,
-      removed: of<History>("removed")[0] ?? nothing,
+      // Saved before fuel existed, it has no list of it.
+      removed: { ...nothing, ...of<History>("removed")[0] },
     };
   }
   async outbox(): Promise<OutboxRow[]> {
@@ -509,6 +532,7 @@ export class Store {
         removedBikes: s.removed.removedBikes,
         serviceLogs: [...s.serviceLogs, ...s.removed.serviceLogs],
         readings: [...s.readings, ...s.removed.readings],
+        fuel: [...s.fuel, ...s.removed.fuel],
       } satisfies History;
     if (root === "service-logs") {
       const bike = query.get("motorcycleId"),
@@ -612,11 +636,13 @@ export class Store {
       );
       return (await this.state()).motorcycles.find((b) => b.id === bikeId);
     }
-    if (sub === "logs" || sub === "readings") {
+    if (sub === "logs" || sub === "readings" || sub === "fuel") {
       const id = childId ?? crypto.randomUUID(),
-        old = (sub === "logs" ? s.serviceLogs : s.readings).find(
-          (x) => x.id === id,
-        ),
+        list = sub === "logs" ? "serviceLogs" : sub,
+        noun = ({ logs: "LOG", readings: "READING", fuel: "FUEL" } as const)[
+          sub
+        ],
+        old = (s[list] as Entry[]).find((x) => x.id === id),
         base = query.get("base") ?? undefined,
         force = query.get("force") === "true" || undefined,
         at = editTime(old?.updatedAt),
@@ -626,17 +652,13 @@ export class Store {
         if (!force && base && Date.parse(old.updatedAt) > Date.parse(base))
           throw new ApiError("This entry was changed on another device", 409);
         const next = settled(
-          {
-            ...s,
-            serviceLogs: without(s.serviceLogs, id),
-            readings: without(s.readings, id),
-          },
+          { ...s, [list]: without(s[list] as Entry[], id) },
           bike.id,
           "scheduleId" in old ? [old.scheduleId] : [],
           at,
         );
         await save(
-          { ...op, type: sub === "logs" ? "DELETE_LOG" : "DELETE_READING" },
+          { ...op, type: `DELETE_${noun}` as const },
           difference(s, next),
         );
         return null;
@@ -675,6 +697,34 @@ export class Store {
         );
         await save({ ...op, type: "SAVE_LOG" }, difference(s, next));
         return log;
+      }
+      if (sub === "fuel") {
+        const b = body as SaveFuelRequest;
+        checkMileage(b.mileage);
+        checkDate(b.dateFilled);
+        check(b.litres > 0 && b.litres < 10000, "Litres must be more than 0");
+        check(b.paid == null || b.paid >= 0, "Paid must be 0 or more");
+        const fill: FuelFill = {
+          id,
+          motorcycleId: bike.id,
+          mileage: b.mileage,
+          dateFilled: b.dateFilled,
+          litres: b.litres,
+          paid: b.paid ?? null,
+          fullTank: b.fullTank,
+          missedBefore: b.missedBefore,
+          notes: b.notes ?? null,
+          createdAt: old?.createdAt ?? at,
+          updatedAt: at,
+        };
+        const next = settled(
+          { ...s, fuel: [...without(s.fuel, id), fill] },
+          bike.id,
+          [],
+          at,
+        );
+        await save({ ...op, type: "SAVE_FUEL" }, difference(s, next));
+        return fill;
       }
       const b = body as { mileage: number; dateRead: string },
         before = old as OdometerReading | undefined;
@@ -716,6 +766,7 @@ export class Store {
           ...s.schedules.filter(own).map((x) => drop("schedule", x.id)),
           ...s.serviceLogs.filter(own).map((x) => drop("log", x.id)),
           ...s.readings.filter(own).map((x) => drop("reading", x.id)),
+          ...s.fuel.filter(own).map((x) => drop("fuel", x.id)),
           put("removed", "all", {
             removedBikes: [bike, ...s.removed.removedBikes],
             serviceLogs: [
@@ -723,6 +774,7 @@ export class Store {
               ...s.removed.serviceLogs,
             ],
             readings: [...s.readings.filter(own), ...s.removed.readings],
+            fuel: [...s.fuel.filter(own), ...s.removed.fuel],
           } satisfies History),
         ],
       );
