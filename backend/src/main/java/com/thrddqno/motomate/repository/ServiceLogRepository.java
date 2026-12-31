@@ -43,7 +43,7 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.id = :motorcycleId " +
            "AND sl.motorcycle.user.id = :userId " +
-           "ORDER BY sl.createdAt DESC")
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByMotorcycleIdKeyset(
             @Param("motorcycleId") UUID motorcycleId,
             @Param("userId") UUID userId,
@@ -53,7 +53,7 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
            "WHERE sl.motorcycle.id = :motorcycleId " +
            "AND sl.motorcycle.user.id = :userId " +
            "AND LOWER(sl.template.name) LIKE :templateName " +
-           "ORDER BY sl.createdAt DESC")
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByMotorcycleIdKeysetWithTemplateName(
             @Param("motorcycleId") UUID motorcycleId,
             @Param("userId") UUID userId,
@@ -63,30 +63,32 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.id = :motorcycleId " +
            "AND sl.motorcycle.user.id = :userId " +
-           "AND sl.createdAt < :cursorCreatedAt " +
-           "ORDER BY sl.createdAt DESC")
+           "AND (sl.createdAt < :cursorCreatedAt OR (sl.createdAt = :cursorCreatedAt AND sl.id < :cursorId)) " +
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByMotorcycleIdKeysetAfter(
             @Param("motorcycleId") UUID motorcycleId,
             @Param("userId") UUID userId,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.id = :motorcycleId " +
            "AND sl.motorcycle.user.id = :userId " +
            "AND LOWER(sl.template.name) LIKE :templateName " +
-           "AND sl.createdAt < :cursorCreatedAt " +
-           "ORDER BY sl.createdAt DESC")
+           "AND (sl.createdAt < :cursorCreatedAt OR (sl.createdAt = :cursorCreatedAt AND sl.id < :cursorId)) " +
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByMotorcycleIdKeysetWithTemplateNameAfter(
             @Param("motorcycleId") UUID motorcycleId,
             @Param("userId") UUID userId,
             @Param("templateName") String templateName,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
-           "ORDER BY sl.createdAt DESC")
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdKeyset(
             @Param("userId") UUID userId,
             Pageable pageable);
@@ -94,7 +96,7 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
            "AND sl.motorcycle.id = :motorcycleId " +
-           "ORDER BY sl.createdAt DESC")
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdAndMotorcycleIdKeyset(
             @Param("userId") UUID userId,
             @Param("motorcycleId") UUID motorcycleId,
@@ -103,7 +105,7 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
            "AND LOWER(sl.template.name) LIKE :templateName " +
-           "ORDER BY sl.createdAt DESC")
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdKeysetWithTemplateName(
             @Param("userId") UUID userId,
             @Param("templateName") String templateName,
@@ -113,7 +115,7 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
            "WHERE sl.motorcycle.user.id = :userId " +
            "AND sl.motorcycle.id = :motorcycleId " +
            "AND LOWER(sl.template.name) LIKE :templateName " +
-           "ORDER BY sl.createdAt DESC")
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdAndMotorcycleIdKeysetWithTemplateName(
             @Param("userId") UUID userId,
             @Param("motorcycleId") UUID motorcycleId,
@@ -122,45 +124,49 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
-           "AND sl.createdAt < :cursorCreatedAt " +
-           "ORDER BY sl.createdAt DESC")
+           "AND (sl.createdAt < :cursorCreatedAt OR (sl.createdAt = :cursorCreatedAt AND sl.id < :cursorId)) " +
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdKeysetAfter(
             @Param("userId") UUID userId,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
            "AND sl.motorcycle.id = :motorcycleId " +
-           "AND sl.createdAt < :cursorCreatedAt " +
-           "ORDER BY sl.createdAt DESC")
+           "AND (sl.createdAt < :cursorCreatedAt OR (sl.createdAt = :cursorCreatedAt AND sl.id < :cursorId)) " +
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdAndMotorcycleIdKeysetAfter(
             @Param("userId") UUID userId,
             @Param("motorcycleId") UUID motorcycleId,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
            "AND LOWER(sl.template.name) LIKE :templateName " +
-           "AND sl.createdAt < :cursorCreatedAt " +
-           "ORDER BY sl.createdAt DESC")
+           "AND (sl.createdAt < :cursorCreatedAt OR (sl.createdAt = :cursorCreatedAt AND sl.id < :cursorId)) " +
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdKeysetWithTemplateNameAfter(
             @Param("userId") UUID userId,
             @Param("templateName") String templateName,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "WHERE sl.motorcycle.user.id = :userId " +
            "AND sl.motorcycle.id = :motorcycleId " +
            "AND LOWER(sl.template.name) LIKE :templateName " +
-           "AND sl.createdAt < :cursorCreatedAt " +
-           "ORDER BY sl.createdAt DESC")
+           "AND (sl.createdAt < :cursorCreatedAt OR (sl.createdAt = :cursorCreatedAt AND sl.id < :cursorId)) " +
+           "ORDER BY sl.createdAt DESC, sl.id DESC")
     List<ServiceLog> findByUserIdAndMotorcycleIdKeysetWithTemplateNameAfter(
             @Param("userId") UUID userId,
             @Param("motorcycleId") UUID motorcycleId,
             @Param("templateName") String templateName,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 }

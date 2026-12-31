@@ -18,17 +18,18 @@ public interface MotorcycleRepository extends JpaRepository<Motorcycle, UUID> {
 
     @Query("SELECT m FROM Motorcycle m " +
            "WHERE m.user.id = :userId " +
-           "ORDER BY m.createdAt DESC")
+           "ORDER BY m.createdAt DESC, m.id DESC")
     List<Motorcycle> findByUserIdKeyset(
             @Param("userId") UUID userId,
             Pageable pageable);
 
     @Query("SELECT m FROM Motorcycle m " +
            "WHERE m.user.id = :userId " +
-           "AND m.createdAt < :cursorCreatedAt " +
-           "ORDER BY m.createdAt DESC")
+           "AND (m.createdAt < :cursorCreatedAt OR (m.createdAt = :cursorCreatedAt AND m.id < :cursorId)) " +
+           "ORDER BY m.createdAt DESC, m.id DESC")
     List<Motorcycle> findByUserIdKeysetAfter(
             @Param("userId") UUID userId,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 }

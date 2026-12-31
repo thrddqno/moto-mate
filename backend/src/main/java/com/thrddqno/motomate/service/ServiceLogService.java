@@ -182,7 +182,7 @@ public class ServiceLogService {
     private CursorPageResponse<ServiceLogResponse> toCursorPage(List<ServiceLog> logs, int pageSize) {
         boolean hasMore = logs.size() > pageSize;
         List<ServiceLog> pageItems = hasMore ? logs.subList(0, pageSize) : logs;
-        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt()) : null;
+        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt(), pageItems.getLast().getId()) : null;
 
         return CursorPageResponse.<ServiceLogResponse>builder()
                 .content(pageItems.stream().map(this::toResponse).toList())
@@ -200,65 +200,65 @@ public class ServiceLogService {
     }
 
     private List<ServiceLog> findMotorcycleLogs(UUID motorcycleId, UUID userId, String templateName, String cursor, int pageSize) {
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         String templatePattern = templatePattern(templateName);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
 
-        if (templatePattern == null && cursorCreatedAt == null) {
+        if (templatePattern == null && after == null) {
             return serviceLogRepository.findByMotorcycleIdKeyset(motorcycleId, userId, pageRequest);
         }
 
         if (templatePattern == null) {
-            return serviceLogRepository.findByMotorcycleIdKeysetAfter(motorcycleId, userId, cursorCreatedAt, pageRequest);
+            return serviceLogRepository.findByMotorcycleIdKeysetAfter(motorcycleId, userId, after.createdAt(), after.id(), pageRequest);
         }
 
-        if (cursorCreatedAt == null) {
+        if (after == null) {
             return serviceLogRepository.findByMotorcycleIdKeysetWithTemplateName(
                     motorcycleId, userId, templatePattern, pageRequest);
         }
 
         return serviceLogRepository.findByMotorcycleIdKeysetWithTemplateNameAfter(
-                motorcycleId, userId, templatePattern, cursorCreatedAt, pageRequest);
+                motorcycleId, userId, templatePattern, after.createdAt(), after.id(), pageRequest);
     }
 
     private List<ServiceLog> findUserLogs(UUID userId, UUID motorcycleId, String templateName, String cursor, int pageSize) {
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         String templatePattern = templatePattern(templateName);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
 
-        if (motorcycleId == null && templatePattern == null && cursorCreatedAt == null) {
+        if (motorcycleId == null && templatePattern == null && after == null) {
             return serviceLogRepository.findByUserIdKeyset(userId, pageRequest);
         }
 
-        if (motorcycleId != null && templatePattern == null && cursorCreatedAt == null) {
+        if (motorcycleId != null && templatePattern == null && after == null) {
             return serviceLogRepository.findByUserIdAndMotorcycleIdKeyset(userId, motorcycleId, pageRequest);
         }
 
-        if (motorcycleId == null && templatePattern != null && cursorCreatedAt == null) {
+        if (motorcycleId == null && templatePattern != null && after == null) {
             return serviceLogRepository.findByUserIdKeysetWithTemplateName(userId, templatePattern, pageRequest);
         }
 
-        if (motorcycleId != null && templatePattern != null && cursorCreatedAt == null) {
+        if (motorcycleId != null && templatePattern != null && after == null) {
             return serviceLogRepository.findByUserIdAndMotorcycleIdKeysetWithTemplateName(
                     userId, motorcycleId, templatePattern, pageRequest);
         }
 
         if (motorcycleId == null && templatePattern == null) {
-            return serviceLogRepository.findByUserIdKeysetAfter(userId, cursorCreatedAt, pageRequest);
+            return serviceLogRepository.findByUserIdKeysetAfter(userId, after.createdAt(), after.id(), pageRequest);
         }
 
         if (motorcycleId != null && templatePattern == null) {
             return serviceLogRepository.findByUserIdAndMotorcycleIdKeysetAfter(
-                    userId, motorcycleId, cursorCreatedAt, pageRequest);
+                    userId, motorcycleId, after.createdAt(), after.id(), pageRequest);
         }
 
         if (motorcycleId == null) {
             return serviceLogRepository.findByUserIdKeysetWithTemplateNameAfter(
-                    userId, templatePattern, cursorCreatedAt, pageRequest);
+                    userId, templatePattern, after.createdAt(), after.id(), pageRequest);
         }
 
         return serviceLogRepository.findByUserIdAndMotorcycleIdKeysetWithTemplateNameAfter(
-                userId, motorcycleId, templatePattern, cursorCreatedAt, pageRequest);
+                userId, motorcycleId, templatePattern, after.createdAt(), after.id(), pageRequest);
     }
 
     private String templatePattern(String value) {

@@ -19,17 +19,18 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
 
     @Query("SELECT s FROM MaintenanceSchedule s " +
            "WHERE s.motorcycle.id = :motorcycleId " +
-           "ORDER BY s.createdAt DESC")
+           "ORDER BY s.createdAt DESC, s.id DESC")
     List<MaintenanceSchedule> findByMotorcycleIdKeyset(
             @Param("motorcycleId") UUID motorcycleId,
             Pageable pageable);
 
     @Query("SELECT s FROM MaintenanceSchedule s " +
            "WHERE s.motorcycle.id = :motorcycleId " +
-           "AND s.createdAt < :cursorCreatedAt " +
-           "ORDER BY s.createdAt DESC")
+           "AND (s.createdAt < :cursorCreatedAt OR (s.createdAt = :cursorCreatedAt AND s.id < :cursorId)) " +
+           "ORDER BY s.createdAt DESC, s.id DESC")
     List<MaintenanceSchedule> findByMotorcycleIdKeysetAfter(
             @Param("motorcycleId") UUID motorcycleId,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 }

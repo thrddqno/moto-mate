@@ -46,23 +46,23 @@ public class TemplateService {
 
     public CursorPageResponse<TemplateResponse> getTemplates(UUID userId, MaintenanceCategory category, String cursor, int size) {
         int pageSize = normalizePageSize(size);
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
         List<MaintenanceTemplate> templates;
 
-        if (category == null && cursorCreatedAt == null) {
+        if (category == null && after == null) {
             templates = templateRepository.findVisibleTemplatesKeyset(userId, pageRequest);
         } else if (category == null) {
-            templates = templateRepository.findVisibleTemplatesKeysetAfter(userId, cursorCreatedAt, pageRequest);
-        } else if (cursorCreatedAt == null) {
+            templates = templateRepository.findVisibleTemplatesKeysetAfter(userId, after.createdAt(), after.id(), pageRequest);
+        } else if (after == null) {
             templates = templateRepository.findVisibleTemplatesByCategoryKeyset(userId, category, pageRequest);
         } else {
-            templates = templateRepository.findVisibleTemplatesByCategoryKeysetAfter(userId, category, cursorCreatedAt, pageRequest);
+            templates = templateRepository.findVisibleTemplatesByCategoryKeysetAfter(userId, category, after.createdAt(), after.id(), pageRequest);
         }
 
         boolean hasMore = templates.size() > pageSize;
         List<MaintenanceTemplate> pageItems = hasMore ? templates.subList(0, pageSize) : templates;
-        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt()) : null;
+        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt(), pageItems.getLast().getId()) : null;
 
         return CursorPageResponse.<TemplateResponse>builder()
                 .content(pageItems.stream().map(this::toResponse).toList())

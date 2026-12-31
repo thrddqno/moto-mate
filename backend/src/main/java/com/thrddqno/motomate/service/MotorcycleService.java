@@ -53,15 +53,15 @@ public class MotorcycleService {
 
     public CursorPageResponse<MotorcycleResponse> getMotorcyclesByUserId(UUID userId, String cursor, int size) {
         int pageSize = normalizePageSize(size);
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
-        List<Motorcycle> motorcycles = cursorCreatedAt == null
+        List<Motorcycle> motorcycles = after == null
                 ? motorcycleRepository.findByUserIdKeyset(userId, pageRequest)
-                : motorcycleRepository.findByUserIdKeysetAfter(userId, cursorCreatedAt, pageRequest);
+                : motorcycleRepository.findByUserIdKeysetAfter(userId, after.createdAt(), after.id(), pageRequest);
 
         boolean hasMore = motorcycles.size() > pageSize;
         List<Motorcycle> pageItems = hasMore ? motorcycles.subList(0, pageSize) : motorcycles;
-        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt()) : null;
+        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt(), pageItems.getLast().getId()) : null;
 
         return CursorPageResponse.<MotorcycleResponse>builder()
                 .content(pageItems.stream().map(this::toResponse).toList())

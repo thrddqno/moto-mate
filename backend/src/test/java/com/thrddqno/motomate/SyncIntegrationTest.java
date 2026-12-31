@@ -1,5 +1,6 @@
 package com.thrddqno.motomate;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -13,13 +14,20 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Runs sync over HTTP against a real Postgres. Set SYNC_TEST_DB_URL to an empty, disposable database to enable it. */
@@ -61,6 +69,67 @@ class SyncIntegrationTest {
     void createBikeOffline() throws Exception {
         String json = sync(createBike(UUID.randomUUID().toString()));
         assertEquals("APPLIED", result(json, 0));
+    }
+
+    @Test
+    void everyBikeDetailCanBeEditedFromTheBikePage() throws Exception {
+        for (String field : List.of("name", "make", "model", "licensePlate", "vin", "notes", "year")) {
+            // As the site does: send back what the bike page loaded, with one change.
+            Map<String, Object> page = JsonPath.read(get("/motorcycles/" + bike + "/detail"), "$.data");
+            Map<String, Object> form = new HashMap<>();
+            for (String name : List.of("name", "make", "model", "licensePlate", "vin", "notes", "year")) {
+                form.put(name, page.get(name));
+            }
+            Object value = field.equals("year") ? (Object) 2020 : "New " + field;
+            form.put(field, value);
+            mvc.perform(put("/api/v1/motorcycles/" + bike).with(csrf().asHeader())
+                    .contentType(MediaType.APPLICATION_JSON).content(new ObjectMapper().writeValueAsString(form)))
+                    .andExpect(status().isOk());
+            assertEquals(value, JsonPath.read(get("/motorcycles/" + bike + "/detail"), "$.data." + field));
+        }
+    }
+
+    @Test
+    void pagingReturnsEveryRecordWhenTimestampsMatch() throws Exception {
+        String at = "2020-01-01T00:00:00.123456Z";
+        for (int i = 0; i < 7; i++) {
+            jdbc.update("INSERT INTO moto_mate.service_logs (id, schedule_id, motorcycle_id, template_id, mileage_at_service, date_of_service, created_at) "
+                    + "VALUES (?::uuid, ?::uuid, ?::uuid, ?::uuid, 1000, '2020-01-01', ?::timestamptz)",
+                    UUID.randomUUID().toString(), oilSchedule, bike, OIL, at);
+            jdbc.update("INSERT INTO moto_mate.motorcycles (id, user_id, name, current_mileage, initial_mileage, is_active, created_at, updated_at) "
+                    + "VALUES (?::uuid, ?::uuid, 'Same time', 0, 0, false, ?::timestamptz, ?::timestamptz)",
+                    UUID.randomUUID().toString(), OWNER, at, at);
+        }
+        assertPagedInFull("/motorcycles?", "SELECT count(*) FROM moto_mate.motorcycles WHERE deleted_at IS NULL");
+        assertPagedInFull("/motorcycles/" + bike + "/schedules?",
+                "SELECT count(*) FROM moto_mate.maintenance_schedules WHERE deleted_at IS NULL AND motorcycle_id = '" + bike + "'");
+        assertPagedInFull("/templates?", "SELECT count(*) FROM moto_mate.maintenance_templates");
+        assertPagedInFull("/templates?category=ENGINE&", "SELECT count(*) FROM moto_mate.maintenance_templates WHERE category = 'ENGINE'");
+        for (String path : List.of("/motorcycles/" + bike + "/logs?", "/service-logs?motorcycleId=" + bike + "&")) {
+            assertPagedInFull(path, "SELECT 7");
+            assertPagedInFull(path + "templateName=oil&", "SELECT 7");
+        }
+        for (String path : List.of("/service-logs?", "/service-logs?templateName=oil&")) {
+            assertPagedInFull(path, "SELECT count(*) FROM moto_mate.service_logs l JOIN moto_mate.motorcycles m ON m.id = l.motorcycle_id "
+                    + "WHERE l.deleted_at IS NULL AND m.deleted_at IS NULL");
+        }
+    }
+
+    private void assertPagedInFull(String path, String countSql) throws Exception {
+        List<String> ids = new ArrayList<>();
+        String cursor = "";
+        do {
+            String json = get(path + "size=3" + cursor);
+            ids.addAll(JsonPath.<List<String>>read(json, "$.data.content[*].id"));
+            cursor = JsonPath.<Boolean>read(json, "$.data.hasMore") ? "&cursor=" + JsonPath.read(json, "$.data.nextCursor") : null;
+        } while (cursor != null);
+        assertEquals(jdbc.queryForObject(countSql, Long.class), ids.size(), path);
+        assertEquals(ids.size(), Set.copyOf(ids).size(), path + " repeated a record");
+    }
+
+    private String get(String path) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.get("/api/v1" + path)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
     }
 
     @Test

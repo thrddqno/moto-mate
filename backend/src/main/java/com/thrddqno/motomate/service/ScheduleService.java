@@ -49,15 +49,15 @@ public class ScheduleService {
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
 
         int pageSize = normalizePageSize(size);
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
-        List<MaintenanceSchedule> schedules = cursorCreatedAt == null
+        List<MaintenanceSchedule> schedules = after == null
                 ? scheduleRepository.findByMotorcycleIdKeyset(motorcycleId, pageRequest)
-                : scheduleRepository.findByMotorcycleIdKeysetAfter(motorcycleId, cursorCreatedAt, pageRequest);
+                : scheduleRepository.findByMotorcycleIdKeysetAfter(motorcycleId, after.createdAt(), after.id(), pageRequest);
 
         boolean hasMore = schedules.size() > pageSize;
         List<MaintenanceSchedule> pageItems = hasMore ? schedules.subList(0, pageSize) : schedules;
-        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt()) : null;
+        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt(), pageItems.getLast().getId()) : null;
 
         return CursorPageResponse.<ScheduleResponse>builder()
                 .content(pageItems.stream().map(this::toResponse).toList())
