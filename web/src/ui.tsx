@@ -88,7 +88,7 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="mt-7 min-w-0">
+    <section className="mt-7 min-w-0 [.grid>&]:mt-0">
       <div className="mb-2 flex min-h-11 items-center justify-between gap-2 px-1">
         <h2>{title}</h2>
         {action}
@@ -120,7 +120,7 @@ export function Empty({
       }
     >
       {Icon && (
-        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-primary">
+        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-muted-foreground">
           <Icon className="size-6" />
         </span>
       )}

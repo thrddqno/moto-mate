@@ -141,7 +141,7 @@ function check(ok: boolean, message: string) {
 const checkMileage = (v: unknown) =>
   check(
     Number.isInteger(v) && (v as number) >= 0 && (v as number) < 2 ** 31,
-    "Mileage must be a whole number of 0 or more",
+    "The odometer must be a whole number of 0 or more",
   );
 const checkDate = (v: unknown) => {
   check(!!v, "The date is required");

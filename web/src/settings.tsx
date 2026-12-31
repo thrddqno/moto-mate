@@ -83,7 +83,7 @@ function RowText({
   return (
     <>
       {Icon && (
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
           <Icon className="size-[18px]" />
         </span>
       )}

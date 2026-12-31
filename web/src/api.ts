@@ -30,6 +30,11 @@ export async function request<T>(
       });
     headers["X-XSRF-TOKEN"] = await csrf;
   }
+  const failed = (what: string, status: number) =>
+    new ApiError(
+      what + (method === "GET" ? "." : ", so this may not be saved."),
+      status,
+    );
   const response = await fetch(
     (import.meta.env.VITE_API_URL || "/api/v1") + path,
     {
@@ -38,8 +43,13 @@ export async function request<T>(
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     },
-  );
-  const result: ApiResponse<T> = await response.json();
+  ).catch(() => {
+    throw failed("Couldn’t reach the server", 0);
+  });
+  const result: ApiResponse<T> | null = await response.json().catch(() => null);
+  // Below 500 the message is written for people, such as why an entry was refused.
+  if (!result || response.status >= 500)
+    throw failed("The server had a problem", response.status);
   if (!response.ok || !result.success)
     throw new ApiError(result.message || "Request failed", response.status);
   return result.data as T;

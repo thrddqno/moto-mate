@@ -145,7 +145,7 @@ it("shares one token request between writes made together", async () => {
 it("tries again for a token after failing to get one", async () => {
   const server = csrfServer();
   vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline")));
-  await expect(request("/users/me", "PUT", {})).rejects.toThrow("offline");
+  await expect(request("/users/me", "PUT", {})).rejects.toThrow("reach the server");
   vi.stubGlobal("fetch", server);
   expect(await request("/users/me", "PUT", {})).toBe("saved");
 });
