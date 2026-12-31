@@ -127,7 +127,8 @@
     @apply text-muted-foreground;
   }
   form {
-    @apply grid gap-4;
+    /* One column no wider than the form, so long text is cut off instead of stretching it. */
+    @apply grid grid-cols-1 gap-4;
   }
   form label {
     @apply grid gap-2 text-[15px];

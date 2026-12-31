@@ -147,7 +147,13 @@ function Overview({
             {number(bike.currentMileage)}
             <span className="text-xl text-muted-foreground">km</span>
           </button>
-          {last && <p className="text-sm">Read {ago(last.date)}</p>}
+          {last && (
+            <p className="text-sm">
+              {last.reading?.source === "IMPORTED"
+                ? "Date of reading unknown"
+                : "Read " + ago(last.date)}
+            </p>
+          )}
         </section>
         {needy.map(({ b, items }) => (
           <button
