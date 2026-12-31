@@ -14,12 +14,26 @@ import App from "./App";
 
 const phone = vi.hoisted(() => ({
   bikes: [] as { id: string; name: string; currentMileage: number }[],
-  tap: undefined as
-    ((tap: { bike?: string }) => void) | undefined,
+  tap: undefined as ((tap: { bike?: string }) => void) | undefined,
 }));
 vi.mock("./api", () => ({
   isApp: true,
-  request: async () => ({ overdue: [], dueSoon: [], upcoming: [] }),
+  request: async (path: string) =>
+    path === "/history"
+      ? {
+          removedBikes: [],
+          serviceLogs: [],
+          fuel: [],
+          visits: [],
+          readings: phone.bikes.map((b) => ({
+            id: b.id,
+            motorcycleId: b.id,
+            mileage: b.currentMileage,
+            dateRead: "2026-01-02",
+            createdAt: "2026-01-02T00:00:00Z",
+          })),
+        }
+      : { overdue: [], dueSoon: [], upcoming: [] },
   all: async (path: string) => (path === "/motorcycles" ? phone.bikes : []),
 }));
 vi.mock("./local/app", () => ({ matchSystemBars: () => {} }));
@@ -54,7 +68,7 @@ afterEach(() => {
 async function tapWidget(
   bikes: typeof phone.bikes,
   bike?: string,
-  action = "Update mileage",
+  action = "Update odometer",
 ) {
   phone.bikes = bikes;
   render(
@@ -69,21 +83,33 @@ async function tapWidget(
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.click(dialog.getByRole("button", { name: action }));
 }
-const odometer = async () =>
-  ((await screen.findByLabelText("Odometer (km)")) as HTMLInputElement).value;
+/** Shown below the field, which starts empty so an old reading is never saved by mistake. */
+const lastReading = async () => {
+  const text = (await screen.findByText(/^Last: /)).textContent;
+  expect(
+    ((await screen.findByLabelText("Odometer (km)")) as HTMLInputElement).value,
+  ).toBe("");
+  return text;
+};
 
 it("opens the form for the widget's bike", async () => {
   await tapWidget([click, nmax], "b");
-  expect(await odometer()).toBe("9000");
+  expect(await lastReading()).toContain("9,000 km");
 });
 it("logs a service when that is picked", async () => {
   await tapWidget([click, nmax], "b", "Log service");
-  expect(await screen.findByLabelText("Service date")).toBeTruthy();
+  expect(
+    await screen.findByRole("group", { name: "What was done?" }),
+  ).toBeTruthy();
+});
+it("logs fuel when that is picked", async () => {
+  await tapWidget([click, nmax], "b", "Log fuel");
+  expect(await screen.findByLabelText("Litres")).toBeTruthy();
 });
 it("asks which bike when the widget has none", async () => {
   await tapWidget([click, nmax]);
   fireEvent.click(await screen.findByRole("button", { name: /NMAX/ }));
-  expect(await odometer()).toBe("9000");
+  expect(await lastReading()).toContain("9,000 km");
 });
 it("asks again when the widget's bike was deleted", async () => {
   await tapWidget([click, nmax], "gone");
@@ -91,7 +117,7 @@ it("asks again when the widget's bike was deleted", async () => {
 });
 it("does not ask when there is only one bike", async () => {
   await tapWidget([click]);
-  expect(await odometer()).toBe("1200");
+  expect(await lastReading()).toContain("1,200 km");
 });
 it("offers to add a bike when there are none", async () => {
   await tapWidget([]);

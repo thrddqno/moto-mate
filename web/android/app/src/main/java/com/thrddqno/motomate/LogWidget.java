@@ -19,7 +19,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Shows what a bike needs next and opens the app to log a service or mileage, for one bike or asking which.
+ * Shows what a bike needs next and opens the app to log fuel, a service or the odometer, for one bike or asking which.
  *
  * It and its settings run in their own process: closing the settings while the app is in the background crashes
  * WebView in the process they share. Preferences do not work across processes, so only this process may use them.

@@ -1,5 +1,7 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.repository.UserRepository;
+import java.util.Optional;
 import com.thrddqno.motomate.dto.response.DashboardItem;
 import com.thrddqno.motomate.dto.response.DashboardResponse;
 import com.thrddqno.motomate.entity.MaintenanceSchedule;
@@ -16,7 +18,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -33,6 +34,9 @@ class DashboardServiceTest {
 
     @Mock
     private MaintenanceScheduleRepository scheduleRepository;
+
+    @Mock
+    private UserRepository userRepository;
 
     @InjectMocks
     private DashboardService dashboardService;
@@ -65,7 +69,7 @@ class DashboardServiceTest {
                 .category(MaintenanceCategory.ENGINE)
                 .build();
 
-        ReflectionTestUtils.setField(dashboardService, "dueSoonDays", 7);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
     }
 
     @Test
@@ -106,7 +110,7 @@ class DashboardServiceTest {
                 .template(template)
                 .intervalType(IntervalType.MILEAGE)
                 .intervalMileage(3000)
-                .nextDueMileage(5500) // Due soon (500km left, threshold is 1000km)
+                .nextDueMileage(5300) // Due soon (300 km left, 10% of the interval)
                 .isActive(true)
                 .build();
 

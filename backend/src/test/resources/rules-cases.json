@@ -1,0 +1,44 @@
+{
+  "due": [
+    {"name": "exactly at the limit is overdue", "kmLeft": 0, "intervalKm": 3000, "status": "OVERDUE"},
+    {"name": "past the date is overdue even with distance left", "kmLeft": 2000, "intervalKm": 3000, "daysLeft": -1, "status": "OVERDUE"},
+    {"name": "due today is overdue", "daysLeft": 0, "status": "OVERDUE"},
+    {"name": "10% of the interval left is due soon", "kmLeft": 300, "intervalKm": 3000, "status": "DUE_SOON"},
+    {"name": "just over 10% is on track", "kmLeft": 301, "intervalKm": 3000, "status": "UPCOMING"},
+    {"name": "percentages round down", "kmLeft": 151, "intervalKm": 1515, "status": "DUE_SOON"},
+    {"name": "and do not round up", "kmLeft": 152, "intervalKm": 1515, "status": "UPCOMING"},
+    {"name": "a long interval is not soon at 1,000 km", "kmLeft": 900, "intervalKm": 5000, "status": "UPCOMING"},
+    {"name": "7 days left is due soon", "daysLeft": 7, "status": "DUE_SOON"},
+    {"name": "8 days left is on track", "daysLeft": 8, "status": "UPCOMING"},
+    {"name": "uses the owner's percent", "kmLeft": 600, "intervalKm": 3000, "percent": 20, "status": "DUE_SOON"},
+    {"name": "uses the owner's days", "daysLeft": 20, "days": 30, "status": "DUE_SOON"},
+    {"name": "either limit can make it due soon", "kmLeft": 2000, "intervalKm": 3000, "daysLeft": 3, "status": "DUE_SOON"},
+    {"name": "no known limit is on track", "status": "UPCOMING"}
+  ],
+  "odometer": [
+    {"name": "no readings", "readings": [], "current": null},
+    {"name": "a later date replaces a higher value", "readings": [["2026-01-01", 1, 142500, true], ["2026-01-02", 2, 14300, true]], "current": 14300},
+    {"name": "a past service entered later changes nothing", "readings": [["2026-06-01", 1, 10000, true], ["2025-06-01", 2, 5000, false]], "current": 10000},
+    {"name": "a service raises the same day's reading", "readings": [["2026-06-01", 1, 10000, true], ["2026-06-01", 2, 10500, false]], "current": 10500},
+    {"name": "a service does not lower the same day's reading", "readings": [["2026-06-01", 1, 10000, true], ["2026-06-01", 2, 9900, false]], "current": 10000},
+    {"name": "a correction by itself replaces the same day's reading", "readings": [["2026-06-01", 1, 142500, false], ["2026-06-01", 2, 14250, true]], "current": 14250},
+    {"name": "a service on a later date counts even if lower", "readings": [["2026-06-01", 1, 10000, true], ["2026-06-02", 2, 9000, false]], "current": 9000},
+    {"name": "order of arrival does not matter", "readings": [["2026-06-02", 5, 12000, false], ["2026-06-01", 9, 11000, true]], "current": 12000}
+  ],
+  "lastDone": [
+    {"name": "latest by date, not by entry", "logs": [["2026-06-14", 1, 10000], ["2025-01-05", 2, 5000]], "start": ["2024-01-01", 100], "last": ["2026-06-14", 10000]},
+    {"name": "same date uses the later entry", "logs": [["2026-06-14", 1, 10000], ["2026-06-14", 2, 10050]], "start": null, "last": ["2026-06-14", 10050]},
+    {"name": "no services returns to the start", "logs": [], "start": ["2024-01-01", 100], "last": ["2024-01-01", 100]},
+    {"name": "an unknown start stays unknown", "logs": [], "start": null, "last": null}
+  ],
+  "fuel": [
+    {"name": "two full tanks", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1200, 4, "full"]], "results": ["Needs a full tank before this one", 50], "average": 50},
+    {"name": "a partial fill between them counts next time", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-04", 1100, 1, "partial"], ["2026-12-08", 1200, 3, "full"]], "results": ["Needs a full tank before this one", "Partial fill, counted next time", 50], "average": 50},
+    {"name": "a missed fill-up starts again at a full tank", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1500, 4, "full", "missed"], ["2026-12-15", 1660, 4, "full"]], "results": ["Needs a full tank before this one", "Skipped, a fill-up was missed", 40], "average": 40},
+    {"name": "after a missed partial fill, a full tank is needed first", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1500, 1, "partial", "missed"], ["2026-12-15", 1660, 4, "full"], ["2026-12-20", 1820, 4, "full"]], "results": ["Needs a full tank before this one", "Skipped, a fill-up was missed", "Needs a full tank before this one", 40], "average": 40},
+    {"name": "a reversed odometer has no figure, and measuring goes on from there", "fills": [["2026-12-01", 1500, 4, "full"], ["2026-12-08", 1200, 4, "full"], ["2026-12-15", 1400, 4, "full"]], "results": ["Needs a full tank before this one", "Check the odometer", 50], "average": 50},
+    {"name": "an impossible figure is not shown or averaged", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 9000, 4, "full"], ["2026-12-15", 9019, 4, "full"], ["2026-12-22", 9219, 4, "full"]], "results": ["Needs a full tank before this one", "Check the litres or odometer", "Check the litres or odometer", 50], "average": 50},
+    {"name": "the average is distance over litres, not an average of averages", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1060, 1, "full"], ["2026-12-15", 1180, 4, "full"]], "results": ["Needs a full tank before this one", 60, 30], "average": 36},
+    {"name": "nothing measured yet", "fills": [["2026-12-01", 1000, 4, "partial"]], "results": ["Partial fill, counted next time"], "average": null}
+  ]
+}

@@ -1,5 +1,7 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.util.Change;
+import com.thrddqno.motomate.util.MaintenanceRules;
 import com.thrddqno.motomate.dto.request.CreateServiceLogRequest;
 import com.thrddqno.motomate.dto.response.CursorPageResponse;
 import com.thrddqno.motomate.dto.response.PagedResponse;
@@ -20,8 +22,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -33,6 +35,9 @@ public class ServiceLogService {
     private final ServiceLogRepository serviceLogRepository;
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MotorcycleRepository motorcycleRepository;
+    private final RecalculationService recalculate;
+    private final OwnedBikes bikes;
+    private final VisitService visits;
 
     public List<ServiceLogResponse> getServiceLogsByMotorcycleId(UUID motorcycleId, UUID userId) {
         motorcycleRepository.findById(motorcycleId)
@@ -42,6 +47,10 @@ public class ServiceLogService {
         return serviceLogRepository.findByMotorcycleId(motorcycleId).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public List<ServiceLogResponse> getHistory(UUID userId, boolean removedOnly) {
+        return serviceLogRepository.findHistory(userId, removedOnly).stream().map(this::toResponse).toList();
     }
 
     public PagedResponse<ServiceLogResponse> getServiceLogsPaginated(
@@ -105,69 +114,82 @@ public class ServiceLogService {
 
     @Transactional
     public ServiceLogResponse createServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId) {
-        return createServiceLog(motorcycleId, request, userId, UUID.randomUUID(), Instant.now());
+        return saveServiceLog(motorcycleId, request, userId, Change.create(UUID.randomUUID(), Instant.now()));
     }
 
+    /** Creates or replaces the entry with this ID. */
     @Transactional
-    public ServiceLogResponse createServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId, UUID id, Instant at) {
-        Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
-                .filter(m -> m.getUser().getId().equals(userId))
-                .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
+    public ServiceLogResponse saveServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId, Change change) {
+        Motorcycle motorcycle = bikes.forEntry(motorcycleId, userId, change);
+        MaintenanceRules.requireNotFuture(request.getDateOfService());
 
-        MaintenanceSchedule schedule = scheduleRepository.findById(request.getScheduleId())
+        // A service done before the phone learned that its task was removed still belongs in the history.
+        MaintenanceSchedule schedule = scheduleRepository.findByIdIncludingDeleted(request.getScheduleId())
                 .filter(s -> s.getMotorcycle().getId().equals(motorcycleId))
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
-
-        ServiceLog serviceLog = ServiceLog.builder()
-                .id(id)
-                .createdAt(at)
-                .schedule(schedule)
-                .motorcycle(motorcycle)
-                .template(schedule.getTemplate())
-                .mileageAtService(request.getMileageAtService())
-                .dateOfService(request.getDateOfService())
-                .cost(request.getCost())
-                .notes(request.getNotes())
-                .build();
-
-        ServiceLog saved = serviceLogRepository.save(serviceLog);
-
-        // The most recently entered log sets the baseline, even when an older one arrives late from the phone.
-        if (!serviceLogRepository.existsByScheduleIdAndCreatedAtAfter(schedule.getId(), at)) {
-            updateScheduleLastPerformed(schedule, request.getMileageAtService(), request.getDateOfService(), at);
+        ServiceLog log = existing(motorcycleId, change.id());
+        MaintenanceSchedule previous = log == null ? schedule : log.getSchedule();
+        UUID visitId;
+        UUID previousVisit = null;
+        BigDecimal previousCost = null;
+        if (log == null) {
+            visitId = visits.place(null, change.id(), motorcycle, request, change.at());
+            log = ServiceLog.builder().id(change.id()).createdAt(change.at()).motorcycle(motorcycle).build();
+        } else {
+            change.requireSaveAllowed(log.getUpdatedAt(), log.getDeletedAt());
+            visitId = visits.place(log, change.id(), motorcycle, request, change.at());
+            if (log.getDeletedAt() == null && !visitId.equals(log.getVisitId())) {
+                previousVisit = log.getVisitId();
+                previousCost = log.getCost();
+            }
         }
+        log.setVisitId(visitId);
+        log.setSchedule(schedule);
+        log.setTemplate(schedule.getTemplate());
+        log.setMileageAtService(request.getMileageAtService());
+        log.setDateOfService(request.getDateOfService());
+        log.setCost(request.getCost());
+        log.setNotes(request.getNotes());
+        log.setUpdatedAt(change.at());
+        log.setDeletedAt(null);
+        ServiceLog saved = serviceLogRepository.save(log);
+        visits.left(previousVisit, previousCost, change.at());
 
+        recalculate.afterServices(motorcycle, change.at(), List.of(previous, schedule));
         return toResponse(saved);
     }
 
-    private void updateScheduleLastPerformed(MaintenanceSchedule schedule, Integer mileage, LocalDate date, Instant at) {
-        schedule.setLastServiceMileage(mileage);
-        schedule.setLastServiceDate(date);
-
-        if (schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.MILEAGE ||
-            schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.BOTH) {
-            if (schedule.getIntervalMileage() != null) {
-                schedule.setNextDueMileage(mileage + schedule.getIntervalMileage());
-            }
+    @Transactional
+    public void deleteServiceLog(UUID motorcycleId, UUID userId, Change change) {
+        Motorcycle motorcycle = bikes.get(motorcycleId, userId);
+        ServiceLog log = existing(motorcycleId, change.id());
+        if (log == null) {
+            throw new ResourceNotFoundException("Service log not found");
         }
-
-        if (schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.DATE ||
-            schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.BOTH) {
-            if (schedule.getIntervalDays() != null) {
-                schedule.setNextDueDate(date.plusDays(schedule.getIntervalDays()));
-            }
+        if (log.getDeletedAt() != null) {
+            return;
         }
+        change.requireDeleteAllowed(log.getUpdatedAt(), toResponse(log));
+        log.setDeletedAt(change.at());
+        log.setUpdatedAt(change.at());
+        serviceLogRepository.save(log);
+        visits.left(log.getVisitId(), log.getCost(), change.at());
+        recalculate.afterServices(motorcycle, change.at(), List.of(log.getSchedule()));
+    }
 
-        if (schedule.getUpdatedAt().isBefore(at)) {
-            schedule.setUpdatedAt(at);
+    private ServiceLog existing(UUID motorcycleId, UUID id) {
+        ServiceLog log = serviceLogRepository.findByIdIncludingDeleted(id).orElse(null);
+        if (log != null && !log.getMotorcycle().getId().equals(motorcycleId)) {
+            throw new ResourceNotFoundException("Service log not found");
         }
-        scheduleRepository.save(schedule);
+        return log;
     }
 
     private ServiceLogResponse toResponse(ServiceLog serviceLog) {
         return ServiceLogResponse.builder()
                 .id(serviceLog.getId())
                 .scheduleId(serviceLog.getSchedule().getId())
+                .visitId(serviceLog.getVisitId())
                 .motorcycleId(serviceLog.getMotorcycle().getId())
                 .templateId(serviceLog.getTemplate().getId())
                 .templateName(serviceLog.getTemplate().getName())
@@ -176,13 +198,14 @@ public class ServiceLogService {
                 .cost(serviceLog.getCost())
                 .notes(serviceLog.getNotes())
                 .createdAt(serviceLog.getCreatedAt())
+                .updatedAt(serviceLog.getUpdatedAt())
                 .build();
     }
 
     private CursorPageResponse<ServiceLogResponse> toCursorPage(List<ServiceLog> logs, int pageSize) {
         boolean hasMore = logs.size() > pageSize;
         List<ServiceLog> pageItems = hasMore ? logs.subList(0, pageSize) : logs;
-        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt()) : null;
+        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt(), pageItems.getLast().getId()) : null;
 
         return CursorPageResponse.<ServiceLogResponse>builder()
                 .content(pageItems.stream().map(this::toResponse).toList())
@@ -200,65 +223,65 @@ public class ServiceLogService {
     }
 
     private List<ServiceLog> findMotorcycleLogs(UUID motorcycleId, UUID userId, String templateName, String cursor, int pageSize) {
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         String templatePattern = templatePattern(templateName);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
 
-        if (templatePattern == null && cursorCreatedAt == null) {
+        if (templatePattern == null && after == null) {
             return serviceLogRepository.findByMotorcycleIdKeyset(motorcycleId, userId, pageRequest);
         }
 
         if (templatePattern == null) {
-            return serviceLogRepository.findByMotorcycleIdKeysetAfter(motorcycleId, userId, cursorCreatedAt, pageRequest);
+            return serviceLogRepository.findByMotorcycleIdKeysetAfter(motorcycleId, userId, after.createdAt(), after.id(), pageRequest);
         }
 
-        if (cursorCreatedAt == null) {
+        if (after == null) {
             return serviceLogRepository.findByMotorcycleIdKeysetWithTemplateName(
                     motorcycleId, userId, templatePattern, pageRequest);
         }
 
         return serviceLogRepository.findByMotorcycleIdKeysetWithTemplateNameAfter(
-                motorcycleId, userId, templatePattern, cursorCreatedAt, pageRequest);
+                motorcycleId, userId, templatePattern, after.createdAt(), after.id(), pageRequest);
     }
 
     private List<ServiceLog> findUserLogs(UUID userId, UUID motorcycleId, String templateName, String cursor, int pageSize) {
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         String templatePattern = templatePattern(templateName);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
 
-        if (motorcycleId == null && templatePattern == null && cursorCreatedAt == null) {
+        if (motorcycleId == null && templatePattern == null && after == null) {
             return serviceLogRepository.findByUserIdKeyset(userId, pageRequest);
         }
 
-        if (motorcycleId != null && templatePattern == null && cursorCreatedAt == null) {
+        if (motorcycleId != null && templatePattern == null && after == null) {
             return serviceLogRepository.findByUserIdAndMotorcycleIdKeyset(userId, motorcycleId, pageRequest);
         }
 
-        if (motorcycleId == null && templatePattern != null && cursorCreatedAt == null) {
+        if (motorcycleId == null && templatePattern != null && after == null) {
             return serviceLogRepository.findByUserIdKeysetWithTemplateName(userId, templatePattern, pageRequest);
         }
 
-        if (motorcycleId != null && templatePattern != null && cursorCreatedAt == null) {
+        if (motorcycleId != null && templatePattern != null && after == null) {
             return serviceLogRepository.findByUserIdAndMotorcycleIdKeysetWithTemplateName(
                     userId, motorcycleId, templatePattern, pageRequest);
         }
 
         if (motorcycleId == null && templatePattern == null) {
-            return serviceLogRepository.findByUserIdKeysetAfter(userId, cursorCreatedAt, pageRequest);
+            return serviceLogRepository.findByUserIdKeysetAfter(userId, after.createdAt(), after.id(), pageRequest);
         }
 
         if (motorcycleId != null && templatePattern == null) {
             return serviceLogRepository.findByUserIdAndMotorcycleIdKeysetAfter(
-                    userId, motorcycleId, cursorCreatedAt, pageRequest);
+                    userId, motorcycleId, after.createdAt(), after.id(), pageRequest);
         }
 
         if (motorcycleId == null) {
             return serviceLogRepository.findByUserIdKeysetWithTemplateNameAfter(
-                    userId, templatePattern, cursorCreatedAt, pageRequest);
+                    userId, templatePattern, after.createdAt(), after.id(), pageRequest);
         }
 
         return serviceLogRepository.findByUserIdAndMotorcycleIdKeysetWithTemplateNameAfter(
-                userId, motorcycleId, templatePattern, cursorCreatedAt, pageRequest);
+                userId, motorcycleId, templatePattern, after.createdAt(), after.id(), pageRequest);
     }
 
     private String templatePattern(String value) {

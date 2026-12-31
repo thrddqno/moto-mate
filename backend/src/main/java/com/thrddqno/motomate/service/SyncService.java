@@ -1,5 +1,11 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.exception.ConflictException;
+import com.thrddqno.motomate.util.Change;
+import com.thrddqno.motomate.dto.request.SaveFuelRequest;
+import com.thrddqno.motomate.dto.request.SaveReadingRequest;
+import com.thrddqno.motomate.dto.request.SaveVisitRequest;
+import com.thrddqno.motomate.enums.SyncOpType;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
 import com.thrddqno.motomate.dto.request.CreateScheduleRequest;
 import com.thrddqno.motomate.dto.request.CreateServiceLogRequest;
@@ -41,6 +47,12 @@ public class SyncService {
     private final ServiceLogService serviceLogService;
     private final TemplateService templateService;
     private final UserService userService;
+    private final OdometerService odometerService;
+    private final FuelService fuelService;
+    private final VisitService visitService;
+    private final SyncStateService state;
+    private final RecalculationService recalculate;
+    private final HistoryService historyService;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final EntityManager entityManager;
@@ -48,6 +60,11 @@ public class SyncService {
     private final ObjectMapper objectMapper;
 
     public SyncResponse sync(UUID userId, SyncRequest request) {
+        state.requireMatch(request);
+        if (request.restore() != null) {
+            state.restore(userId, request.restore());
+            recalculate.everything(userId);
+        }
         List<Result> results = request.ops().stream().map(op -> replay(op, userId)).toList();
 
         List<MotorcycleResponse> motorcycles = motorcycleService.getMotorcyclesByUserId(userId);
@@ -60,8 +77,21 @@ public class SyncService {
                 motorcycles.stream()
                         .flatMap(m -> serviceLogService.getServiceLogsByMotorcycleId(m.getId(), userId).stream())
                         .toList(),
+                motorcycles.stream()
+                        .flatMap(m -> odometerService.getReadings(m.getId(), userId).stream())
+                        .toList(),
+                motorcycles.stream()
+                        .flatMap(m -> fuelService.getFuel(m.getId(), userId).stream())
+                        .toList(),
+                motorcycles.stream()
+                        .flatMap(m -> visitService.getVisits(m.getId(), userId).stream())
+                        .toList(),
                 templateService.getTemplates(userId, null),
-                userService.getUserProfile(userId));
+                userService.getUserProfile(userId),
+                state.deletedIds(userId),
+                state.serverId(),
+                state.newCheckpoint(),
+                Boolean.TRUE.equals(request.history()) ? historyService.getHistory(userId, true) : null);
     }
 
     private Result replay(SyncRequest.Op op, UUID userId) {
@@ -74,13 +104,15 @@ public class SyncService {
                     apply(op, userId);
                 }
             });
-            return new Result(op.id(), Status.APPLIED, null);
+            return new Result(op.id(), Status.APPLIED, null, null);
         } catch (SupersededException e) {
-            return new Result(op.id(), Status.SUPERSEDED, e.getMessage());
+            return new Result(op.id(), Status.SUPERSEDED, e.getMessage(), null);
+        } catch (ConflictException e) {
+            return new Result(op.id(), Status.CONFLICT, e.getMessage(), e.getCurrent());
         } catch (ResourceNotFoundException | IllegalArgumentException e) {
-            return new Result(op.id(), Status.REJECTED, e.getMessage());
+            return new Result(op.id(), Status.REJECTED, e.getMessage(), null);
         } catch (DataIntegrityViolationException | JacksonException e) {
-            return new Result(op.id(), Status.REJECTED, "Contains a value the server cannot store");
+            return new Result(op.id(), Status.REJECTED, "Contains a value the server cannot store", null);
         } finally {
             // The session spans the whole request; without this a rolled-back edit would be flushed by the next one.
             entityManager.clear();
@@ -91,7 +123,7 @@ public class SyncService {
         Instant now = Instant.now();
         Instant at = op.occurredAt().isAfter(now) ? now : op.occurredAt();
 
-        switch (op.type()) {
+        switch (type(op)) {
             case CREATE_BIKE -> motorcycleService.createMotorcycle(
                     body(op, CreateMotorcycleRequest.class), userId, target(op),
                     op.scheduleIds() == null ? Map.of() : op.scheduleIds(), at);
@@ -110,11 +142,33 @@ public class SyncService {
             case UPDATE_SCHEDULE -> scheduleService.updateSchedule(
                     target(op), body(op, UpdateScheduleRequest.class), userId, at);
             case DELETE_SCHEDULE -> scheduleService.deleteSchedule(target(op), userId, at);
-            case CREATE_LOG -> serviceLogService.createServiceLog(
-                    bike(op), body(op, CreateServiceLogRequest.class), userId, target(op), at);
+            case CREATE_LOG, SAVE_LOG -> serviceLogService.saveServiceLog(
+                    bike(op), body(op, CreateServiceLogRequest.class), userId, change(op, at));
+            case DELETE_LOG -> serviceLogService.deleteServiceLog(bike(op), userId, change(op, at));
+            case SAVE_READING -> odometerService.saveReading(
+                    bike(op), body(op, SaveReadingRequest.class), userId, change(op, at));
+            case DELETE_READING -> odometerService.deleteReading(bike(op), userId, change(op, at));
+            case SAVE_FUEL -> fuelService.saveFuel(
+                    bike(op), body(op, SaveFuelRequest.class), userId, change(op, at));
+            case DELETE_FUEL -> fuelService.deleteFuel(bike(op), userId, change(op, at));
+            case SAVE_VISIT -> visitService.saveVisit(
+                    bike(op), body(op, SaveVisitRequest.class), userId, change(op, at));
+            case DELETE_VISIT -> visitService.deleteVisit(bike(op), userId, change(op, at));
             case UPDATE_NOTIFICATION_SETTINGS -> userService.updateNotificationSettings(
                     userId, body(op, UpdateNotificationSettingsRequest.class), at);
         }
+    }
+
+    private SyncOpType type(SyncRequest.Op op) {
+        try {
+            return SyncOpType.valueOf(op.type());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("The server is too old for this change. Update it, then send it again.");
+        }
+    }
+
+    private Change change(SyncRequest.Op op, Instant at) {
+        return new Change(target(op), at, op.base(), Boolean.TRUE.equals(op.force()));
     }
 
     private UUID target(SyncRequest.Op op) {

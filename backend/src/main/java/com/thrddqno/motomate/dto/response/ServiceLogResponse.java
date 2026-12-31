@@ -20,6 +20,7 @@ public class ServiceLogResponse {
 
     private UUID id;
     private UUID scheduleId;
+    private UUID visitId;
     private UUID motorcycleId;
     private UUID templateId;
     private String templateName;
@@ -28,4 +29,5 @@ public class ServiceLogResponse {
     private BigDecimal cost;
     private String notes;
     private Instant createdAt;
+    private Instant updatedAt;
 }

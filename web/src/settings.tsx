@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
+import { within } from "./app-context";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronRight, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -32,16 +33,29 @@ import { usePhone } from "./use-phone";
  */
 export function SettingsSection({
   title,
+  page = false,
   note,
   children,
 }: {
   title: string;
+  /** All there is on its page, whose heading already says this on phones. */
+  page?: boolean;
   note?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="mt-7 min-w-0 md:mt-0 md:overflow-hidden md:rounded-lg md:border md:bg-card">
-      <h2 className="mb-2 flex min-h-11 items-center px-1 md:mb-0 md:min-h-13 md:border-b md:px-4">
+    <section
+      className={
+        (page ? "" : "mt-7 ") +
+        "min-w-0 md:mt-0 md:overflow-hidden md:rounded-lg md:border md:bg-card"
+      }
+    >
+      <h2
+        className={
+          "mb-2 flex min-h-11 items-center px-1 md:mb-0 md:min-h-13 md:border-b md:px-4 " +
+          (page ? "max-md:hidden" : "")
+        }
+      >
         {title}
       </h2>
       <Rows>{children}</Rows>
@@ -69,7 +83,7 @@ function RowText({
   return (
     <>
       {Icon && (
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
           <Icon className="size-[18px]" />
         </span>
       )}
@@ -141,7 +155,7 @@ export function SettingsRow({
           {content}
         </a>
       ) : to ? (
-        <Link className={className} to={to}>
+        <Link className={className} to={to} state={within}>
           {content}
         </Link>
       ) : onClick ? (
@@ -174,7 +188,11 @@ export function SettingsToggleRow({
   const id = useId();
   return (
     <li className="bg-card">
-      <label className={rowClass + " cursor-pointer active:bg-accent md:hover:bg-accent/60"}>
+      <label
+        className={
+          rowClass + " cursor-pointer active:bg-accent md:hover:bg-accent/60"
+        }
+      >
         <RowText {...text} detailId={id} />
         <Switch
           aria-label={text.label}
@@ -273,7 +291,9 @@ function EditForm({
   action = "Save",
   close,
   inline = false,
-}: EditProps & { /** Unfolded in a row, instead of in a sheet. */ inline?: boolean }) {
+}: EditProps & {
+  /** Unfolded in a row, instead of in a sheet. */ inline?: boolean;
+}) {
   const saving = useMutation({ mutationFn: save });
   return (
     <form
@@ -314,10 +334,7 @@ function EditForm({
         >
           Cancel
         </Button>
-        <Button
-          size={inline ? "sm" : undefined}
-          disabled={saving.isPending}
-        >
+        <Button size={inline ? "sm" : undefined} disabled={saving.isPending}>
           {saving.isPending ? "Saving…" : action}
         </Button>
       </footer>

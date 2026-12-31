@@ -51,7 +51,14 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
 } from "./components/ui/alert-dialog";
-export function Status({ value }: { value: string }) {
+export function Status({
+  value,
+  count,
+}: {
+  value: string;
+  /** "3 overdue" instead of "Overdue" */
+  count?: number;
+}) {
   const [Icon, label, color] =
     value === "OVERDUE"
       ? [AlertTriangle, "Overdue", "text-overdue"]
@@ -63,12 +70,10 @@ export function Status({ value }: { value: string }) {
   return (
     <Badge
       variant="outline"
-      className={
-        "gap-1 border-transparent px-0 text-[13px] font-medium " + color
-      }
+      className={"gap-1 border-transparent px-0 text-sm font-medium " + color}
     >
-      <Icon size={14} />
-      {label}
+      <Icon size={16} />
+      {count == null ? label : count + " " + label.toLowerCase()}
     </Badge>
   );
 }
@@ -83,7 +88,7 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="mt-7 min-w-0">
+    <section className="mt-7 min-w-0 [.grid>&]:mt-0">
       <div className="mb-2 flex min-h-11 items-center justify-between gap-2 px-1">
         <h2>{title}</h2>
         {action}
@@ -115,7 +120,7 @@ export function Empty({
       }
     >
       {Icon && (
-        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-primary">
+        <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-muted-foreground">
           <Icon className="size-6" />
         </span>
       )}
@@ -281,6 +286,40 @@ export function Confirm({
             onClick={onConfirm}
           >
             {pending ? "Saving…" : action}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+type Choice = { label: string; onClick: () => void };
+/** A question with two answers, the first being the safer one. Closing it answers nothing. */
+export function Ask({
+  title,
+  children,
+  first,
+  second,
+  close,
+}: {
+  title: string;
+  children: ReactNode;
+  first: Choice;
+  second: Choice;
+  close: () => void;
+}) {
+  return (
+    <AlertDialog open onOpenChange={(v) => !v && close()}>
+      <AlertDialogContent className="bg-card shadow-none">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{children}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button type="button" variant="outline" onClick={second.onClick}>
+            {second.label}
+          </Button>
+          <Button type="button" onClick={first.onClick}>
+            {first.label}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

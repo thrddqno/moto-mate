@@ -26,3 +26,25 @@ With the configured local `.env`, run `docker compose up -d --build`. Do not del
 Previously uncommitted backend/session work was preserved and extended, not reset. No commit or push was performed for this migration.
 
 Deployment verification also passed: the local health, owner bootstrap, dashboard and profile endpoints return 200 without login cookies; a real write attempt with an empty body and no CSRF token was rejected with 403 before reaching business logic. User, motorcycle, schedule and service-log row counts matched the pre-deployment counts. A fresh Chromium browser opened Dashboard and Settings without an auth session cookie, with no Google button or Sign out action. This live check was read-only; no owner screenshots or fixtures were saved.
+
+## Backups
+
+The `backup` service writes one backup a day to `BACKUP_DIR` (default `~/moto-mate-backups`) and keeps 14 daily and 8 weekly copies. Settings, Data shows the last one. Create the folder once, before starting the stack:
+
+```bash
+mkdir -m 700 ~/moto-mate-backups
+```
+
+Back up now, for example before an update:
+
+```bash
+docker exec motomate_backup sh /backup.sh --now
+```
+
+Check that the newest backup restores, in a temporary container. This only reads the live database:
+
+```bash
+scripts/test-restore.sh
+```
+
+These copies are on the same disk as the database. Keep another one elsewhere.

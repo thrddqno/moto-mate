@@ -27,6 +27,8 @@ public class ScheduleResponse {
     private Integer intervalDays;
     private Integer lastServiceMileage;
     private LocalDate lastServiceDate;
+    private Integer startMileage;
+    private LocalDate startDate;
     private Integer nextDueMileage;
     private LocalDate nextDueDate;
     private Boolean isActive;

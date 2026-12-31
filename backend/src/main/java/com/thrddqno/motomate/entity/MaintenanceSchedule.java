@@ -45,11 +45,17 @@ public class MaintenanceSchedule {
     private Integer intervalDays;
 
     @Column(name = "last_service_mileage")
-    @Builder.Default
-    private Integer lastServiceMileage = 0;
+    private Integer lastServiceMileage;
 
     @Column(name = "last_service_date")
     private LocalDate lastServiceDate;
+
+    /** Where the task counts from while it has no services. Null when that was never recorded. */
+    @Column(name = "start_mileage")
+    private Integer startMileage;
+
+    @Column(name = "start_date")
+    private LocalDate startDate;
 
     @Column(name = "next_due_mileage")
     private Integer nextDueMileage;

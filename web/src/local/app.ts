@@ -9,14 +9,15 @@ import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { openPhoneDb } from "./db";
 import { scheduleReminders } from "./reminders";
-import { Store } from "./store";
+import { MismatchError, Store } from "./store";
 import { LogWidget, widgetBikes } from "./widget";
-import { syncOnce, waitingOps, type Send } from "./sync";
+import { serverIds, syncOnce, waitingOps, type Send } from "./sync";
 
 let opened: Promise<Store> | undefined;
 export function phoneStore() {
-  opened ??= openPhoneDb().then((db) => {
+  opened ??= openPhoneDb().then(async (db) => {
     const store = new Store(db);
+    await store.upgrade();
     store.onChange = () => {
       void afterChange(store);
       saved = true;
@@ -31,14 +32,14 @@ export function phoneStore() {
   return opened;
 }
 // Native HTTP, because the WebView's own page is HTTPS and may not call a plain HTTP address.
-const send: Send = (url, token, ops) =>
+export const send: Send = (url, token, body) =>
   CapacitorHttp.post({
     url: url + "/api/v1/sync",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + token,
     },
-    data: { ops },
+    data: body,
     connectTimeout: 4000,
     readTimeout: 30000,
   });
@@ -50,12 +51,17 @@ const afterChange = (store: Store) =>
 /** Leaves waiting changes where SyncWorker can send them while the app is closed. */
 async function prepareForClosing(store: Store) {
   try {
-    const { url, token } = await store.meta(),
-      ops = url && token ? await waitingOps(store) : [];
+    const { url, token, serverId } = await store.meta(),
+      // SyncWorker cannot compare records, so it only sends to a server that can refuse a mismatch.
+      ops = url && token && serverId ? await waitingOps(store) : [];
     if (ops.length)
       await Preferences.set({
         key: "pendingSync",
-        value: JSON.stringify({ url, token, body: JSON.stringify({ ops }) }),
+        value: JSON.stringify({
+          url,
+          token,
+          body: JSON.stringify({ ops, ...(await serverIds(store)) }),
+        }),
       });
     else await Preferences.remove({ key: "pendingSync" });
     await scheduleReminders(store);
@@ -71,6 +77,7 @@ let again = false;
 /** A save is waiting to have its sync shown. Attempts nobody asked for only report success. */
 let saved = false;
 const progress = { id: "sync" };
+let warned = false;
 /** Resolves once synced; rejects with the reason when the server cannot be used. */
 export function syncNow(): Promise<void> {
   if (running) {
@@ -87,7 +94,8 @@ export function syncNow(): Promise<void> {
         show ||= saved;
         saved = false;
         sent = 0;
-        const result = await syncOnce(store, (url, token, ops) => {
+        const result = await syncOnce(store, (url, token, body) => {
+          const { ops } = body;
           sent += ops.length;
           if (show && ops.length)
             toast.loading(
@@ -96,7 +104,7 @@ export function syncNow(): Promise<void> {
                 : `Syncing ${ops.length} changes…`,
               { ...progress, description: undefined },
             );
-          return send(url, token, ops);
+          return send(url, token, body);
         });
         if (!result) return;
         if (result.rejected) toast.dismiss(progress.id);
@@ -109,7 +117,14 @@ export function syncNow(): Promise<void> {
           toast.error("Some changes could not sync. See Settings.");
       } while (again);
     } catch (e) {
-      if (show && sent)
+      if (e instanceof MismatchError) {
+        if (show || !warned)
+          toast.error("Sync is paused", {
+            ...progress,
+            description: "This server doesn't match your phone. See Settings.",
+          });
+        warned = true;
+      } else if (show && sent)
         toast.warning("Saved on this phone, not synced yet", {
           ...progress,
           description: (e as Error).message,

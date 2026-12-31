@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => ({
           theme_color: "#14120F",
           background_color: "#14120F",
           display: "standalone",
-          start_url: "/dashboard",
+          start_url: "/home",
           icons: [
             { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
             { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png" },

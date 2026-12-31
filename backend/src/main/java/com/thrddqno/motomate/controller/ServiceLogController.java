@@ -1,5 +1,7 @@
 package com.thrddqno.motomate.controller;
 
+import com.thrddqno.motomate.util.Change;
+import java.time.Instant;
 import com.thrddqno.motomate.dto.ApiResponse;
 import com.thrddqno.motomate.dto.request.CreateServiceLogRequest;
 import com.thrddqno.motomate.dto.response.CursorPageResponse;
@@ -12,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -61,5 +62,24 @@ public class ServiceLogController {
                                                             @CurrentUser UUID userId) {
         ServiceLogResponse log = serviceLogService.createServiceLog(motorcycleId, request, userId);
         return ApiResponse.success("Service log created successfully", log);
+    }
+
+    @PutMapping("/{logId}")
+    public ApiResponse<ServiceLogResponse> saveServiceLog(@PathVariable UUID motorcycleId, @PathVariable UUID logId,
+                                                           @Valid @RequestBody CreateServiceLogRequest request,
+                                                           @RequestParam(required = false) Instant base,
+                                                           @RequestParam(defaultValue = "false") boolean force,
+                                                           @CurrentUser UUID userId) {
+        return ApiResponse.success("Service log saved successfully", serviceLogService.saveServiceLog(
+                motorcycleId, request, userId, new Change(logId, Instant.now(), base, force)));
+    }
+
+    @DeleteMapping("/{logId}")
+    public ApiResponse<Void> deleteServiceLog(@PathVariable UUID motorcycleId, @PathVariable UUID logId,
+                                              @RequestParam Instant base,
+                                              @RequestParam(defaultValue = "false") boolean force,
+                                              @CurrentUser UUID userId) {
+        serviceLogService.deleteServiceLog(motorcycleId, userId, new Change(logId, Instant.now(), base, force));
+        return ApiResponse.success("Service log deleted successfully", null);
     }
 }

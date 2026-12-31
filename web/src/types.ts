@@ -45,6 +45,9 @@ export interface UserProfile {
   reminderDigestTime: string;
   reminderThresholdDays: number;
   reminderThresholdPercent: number;
+  /** Missing until the first automatic backup. */
+  lastBackupAt?: string;
+  lastBackupBytes?: number;
 }
 
 export interface SyncProfileRequest {
@@ -120,8 +123,12 @@ export interface Schedule {
   intervalType: IntervalType;
   intervalMileage: number | null;
   intervalDays: number | null;
-  lastServiceMileage: number;
+  /** Missing when it was never recorded. */
+  lastServiceMileage: number | null;
   lastServiceDate: string | null;
+  /** Where the task counts from while it has no services. */
+  startMileage?: number | null;
+  startDate?: string | null;
   nextDueMileage: number | null;
   nextDueDate: string | null;
   isActive: boolean;
@@ -143,8 +150,21 @@ export interface UpdateScheduleRequest {
   isActive?: boolean;
 }
 
+/** An odometer value entered by itself. Services carry their own. */
+export interface OdometerReading {
+  id: string;
+  motorcycleId: string;
+  mileage: number;
+  dateRead: string;
+  source: "STANDALONE" | "STARTING" | "IMPORTED";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ServiceLog {
   id: string;
+  /** Missing only on one added by a server from before visits. */
+  visitId?: string | null;
   scheduleId: string;
   motorcycleId: string;
   templateId: string;
@@ -154,14 +174,72 @@ export interface ServiceLog {
   cost: number | null;
   notes: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
-export interface CreateServiceLogRequest {
-  scheduleId: string;
-  dateOfService: string;
-  mileageAtService: number;
-  cost?: number;
+export interface FuelFill {
+  id: string;
+  motorcycleId: string;
+  mileage: number;
+  dateFilled: string;
+  litres: number;
+  paid: number | null;
+  fullTank: boolean;
+  /** A fill-up before this one was not logged. */
+  missedBefore: boolean;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveFuelRequest {
+  mileage: number;
+  dateFilled: string;
+  litres: number;
+  paid?: number;
+  fullTank: boolean;
+  missedBefore: boolean;
   notes?: string;
+}
+
+/** Work that is not on the schedule. */
+export interface OtherItem {
+  name: string;
+  cost: number | null;
+  notes: string | null;
+}
+
+/** Everything done to a bike at one time. Its services are the logs with its ID. */
+export interface ServiceVisit {
+  id: string;
+  motorcycleId: string;
+  dateOfService: string;
+  mileage: number;
+  /** Missing when it is just the sum of the costs. */
+  total: number | null;
+  notes: string | null;
+  otherItems: OtherItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The whole visit: a service of it that is not listed is deleted. */
+export interface SaveVisitRequest {
+  dateOfService: string;
+  mileage: number;
+  total?: number;
+  notes?: string;
+  services: { id: string; scheduleId: string; cost?: number; notes?: string }[];
+  otherItems: { name: string; cost?: number; notes?: string }[];
+}
+
+/** Every entry of every bike, also of removed ones. */
+export interface History {
+  removedBikes: Motorcycle[];
+  serviceLogs: ServiceLog[];
+  readings: OdometerReading[];
+  fuel: FuelFill[];
+  visits: ServiceVisit[];
 }
 
 export interface MaintenanceTemplate {

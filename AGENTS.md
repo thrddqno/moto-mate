@@ -8,7 +8,7 @@
 
 ## Repo Shape
 
-- `backend/` is the real app today: Spring Boot API, Flyway migrations, Firebase auth, reminder scheduler, and unit tests all live here.
+- `backend/` is the real app today: Spring Boot API, Flyway migrations, Firebase auth, and unit tests all live here.
 - Backend Java package names are under `com.thrddqno.motomate`, not `com.motomate` from stale planning docs.
 - `web/` is the React frontend. The same code ships as the Android app: `vite build --mode app` makes `request()` in `src/api.ts` answer from on-device SQLite (`src/local/`) instead of the API.
 - `web/android/` is the Capacitor project. `SyncWorker` sends waiting changes while the app is closed.
@@ -41,7 +41,7 @@
 
 - PostgreSQL schema is `moto_mate`.
 - JPA runs with `ddl-auto: validate`; schema changes belong in Flyway migrations under `backend/src/main/resources/db/migration/`.
-- Entities for `User`, `Motorcycle`, `MaintenanceSchedule`, and `ServiceLog` use `@SQLRestriction("deleted_at IS NULL")`. Preserve soft-delete behavior instead of hard-deleting unless the task says otherwise.
+- Entities for `User`, `Motorcycle`, `MaintenanceSchedule`, `ServiceLog`, `OdometerReading`, `FuelFill` and `ServiceVisit` use `@SQLRestriction("deleted_at IS NULL")`. Preserve soft-delete behavior instead of hard-deleting unless the task says otherwise.
 
 ## Firebase Quirks
 
@@ -52,8 +52,12 @@
 ## Current Product Behavior To Preserve
 
 - `IntervalType.BOTH` means mileage and date are both tracked; due status is whichever threshold is reached first.
+- A service belongs to a visit (`VisitService`), which also holds other work and the total. The UI saves whole visits. Single-service requests from older phones must keep working: `VisitService.place` finds them a visit.
 - Logging service updates `lastServiceMileage`, `lastServiceDate`, and recalculates next due values from the logged event.
-- Reminder scheduling is already implemented as a daily `8 AM` cron in `ReminderScheduler`.
+- Reminders come from the phone (`src/local/reminders.ts`). The server's old daily job reached nobody and was removed.
+- Due status, the current odometer and last done are defined once per side, in `MaintenanceRules`/`RecalculationService` and `src/local/rules.ts`. Both run `backend/src/test/resources/rules-cases.json`.
+- Fuel economy is worked out once, in `web/src/fuel.ts`, for site and phone. Its cases are in the same `rules-cases.json`.
+- The phone refuses a server that lacks its records (`SyncStateService`, `src/local/sync.ts`). Never weaken those checks.
 - The current backend includes optional service-log `cost` and user notification threshold fields even though `PLAN.md` contains stale discussion around those areas. Do not remove them as "cleanup" unless asked.
 
 ## Phone Sync
@@ -67,7 +71,8 @@
 
 - Existing backend coverage is mostly service-level Mockito tests plus one `@SpringBootTest` smoke test.
 - For backend business logic changes, add or update focused service tests first; that matches the existing suite and is the fastest verification path.
-- Web tests run with Vitest: `npx vitest run` from `web/`.
+- Web tests run with Vitest: `npx vitest run` from `web/`. Browser tests with a pretend server: `npx playwright test`.
+- Read `web/DESIGN.md` before changing pages, and `docs/ux-plan.md` for why they are as they are.
 
 ## Practical Workflow
 

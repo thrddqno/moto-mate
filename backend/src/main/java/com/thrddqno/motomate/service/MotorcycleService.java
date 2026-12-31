@@ -1,5 +1,10 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.util.Change;
+import com.thrddqno.motomate.dto.request.SaveReadingRequest;
+import com.thrddqno.motomate.entity.OdometerReading;
+import com.thrddqno.motomate.repository.OdometerReadingRepository;
+import com.thrddqno.motomate.util.MaintenanceRules;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
 import com.thrddqno.motomate.dto.request.UpdateMotorcycleRequest;
 import com.thrddqno.motomate.dto.response.CursorPageResponse;
@@ -29,8 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,6 +47,8 @@ public class MotorcycleService {
     private final MaintenanceScheduleRepository scheduleRepository;
     private final ServiceLogRepository serviceLogRepository;
     private final MaintenanceTemplateRepository templateRepository;
+    private final OdometerReadingRepository readingRepository;
+    private final OdometerService odometerService;
 
     public List<MotorcycleResponse> getMotorcyclesByUserId(UUID userId) {
         return motorcycleRepository.findByUserId(userId).stream()
@@ -53,15 +58,15 @@ public class MotorcycleService {
 
     public CursorPageResponse<MotorcycleResponse> getMotorcyclesByUserId(UUID userId, String cursor, int size) {
         int pageSize = normalizePageSize(size);
-        Instant cursorCreatedAt = CursorCodec.decodeInstant(cursor);
+        CursorCodec.Cursor after = CursorCodec.decode(cursor);
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
-        List<Motorcycle> motorcycles = cursorCreatedAt == null
+        List<Motorcycle> motorcycles = after == null
                 ? motorcycleRepository.findByUserIdKeyset(userId, pageRequest)
-                : motorcycleRepository.findByUserIdKeysetAfter(userId, cursorCreatedAt, pageRequest);
+                : motorcycleRepository.findByUserIdKeysetAfter(userId, after.createdAt(), after.id(), pageRequest);
 
         boolean hasMore = motorcycles.size() > pageSize;
         List<Motorcycle> pageItems = hasMore ? motorcycles.subList(0, pageSize) : motorcycles;
-        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt()) : null;
+        String nextCursor = hasMore ? CursorCodec.encode(pageItems.getLast().getCreatedAt(), pageItems.getLast().getId()) : null;
 
         return CursorPageResponse.<MotorcycleResponse>builder()
                 .content(pageItems.stream().map(this::toResponse).toList())
@@ -69,6 +74,10 @@ public class MotorcycleService {
                 .hasMore(hasMore)
                 .pageSize(pageSize)
                 .build();
+    }
+
+    public List<MotorcycleResponse> getRemovedMotorcycles(UUID userId) {
+        return motorcycleRepository.findRemoved(userId).stream().map(this::toResponse).toList();
     }
 
     public MotorcycleResponse getMotorcycleById(UUID motorcycleId, UUID userId) {
@@ -89,6 +98,7 @@ public class MotorcycleService {
                 .limit(10)
                 .toList();
         
+        User owner = motorcycle.getUser();
         int overdueCount = 0;
         int dueSoonCount = 0;
         int upcomingCount = 0;
@@ -96,44 +106,21 @@ public class MotorcycleService {
         for (MaintenanceSchedule schedule : schedules) {
             if (!schedule.getIsActive()) continue;
             
-            boolean isOverdue = false;
-            boolean isDueSoon = false;
-            
-            if (schedule.getIntervalType() == IntervalType.MILEAGE || 
-                schedule.getIntervalType() == IntervalType.BOTH) {
-                if (schedule.getNextDueMileage() != null && motorcycle.getCurrentMileage() != null) {
-                    long remainingKm = schedule.getNextDueMileage() - motorcycle.getCurrentMileage();
-                    if (remainingKm <= 0) {
-                        isOverdue = true;
-                    } else if (remainingKm <= schedule.getIntervalMileage() * 0.1) {
-                        isDueSoon = true;
-                    }
-                }
-            }
-            
-            if (schedule.getIntervalType() == IntervalType.DATE || 
-                schedule.getIntervalType() == IntervalType.BOTH) {
-                if (schedule.getNextDueDate() != null) {
-                    long daysUntilDue = ChronoUnit.DAYS.between(LocalDate.now(), schedule.getNextDueDate());
-                    if (daysUntilDue <= 0) {
-                        isOverdue = true;
-                    } else if (daysUntilDue <= 7) {
-                        isDueSoon = true;
-                    }
-                }
-            }
-            
-            if (isOverdue) {
-                overdueCount++;
-            } else if (isDueSoon) {
-                dueSoonCount++;
-            } else {
-                upcomingCount++;
+            Integer kmLeft = schedule.getIntervalType() == IntervalType.DATE || schedule.getNextDueMileage() == null
+                    ? null : schedule.getNextDueMileage() - motorcycle.getCurrentMileage();
+            Long daysLeft = schedule.getIntervalType() == IntervalType.MILEAGE
+                    ? null : MaintenanceRules.daysUntil(LocalDate.now(), schedule.getNextDueDate());
+            switch (MaintenanceRules.dueStatus(kmLeft, schedule.getIntervalMileage(), daysLeft,
+                    owner.getReminderThresholdPercent(), owner.getReminderThresholdDays())) {
+                case "OVERDUE" -> overdueCount++;
+                case "DUE_SOON" -> dueSoonCount++;
+                default -> upcomingCount++;
             }
         }
-        
+
         return MotorcycleDetailResponse.builder()
                 .id(motorcycle.getId())
+                .name(motorcycle.getName())
                 .make(motorcycle.getMake())
                 .model(motorcycle.getModel())
                 .year(motorcycle.getYear())
@@ -183,6 +170,16 @@ public class MotorcycleService {
                 .build();
 
         Motorcycle saved = motorcycleRepository.save(motorcycle);
+        LocalDate today = LocalDate.ofInstant(at, ZoneId.systemDefault());
+        readingRepository.save(OdometerReading.builder()
+                .id(id)
+                .motorcycle(motorcycle)
+                .mileage(request.getCurrentMileage())
+                .dateRead(today)
+                .source(OdometerReading.Source.STARTING)
+                .createdAt(at)
+                .updatedAt(at)
+                .build());
 
         List<MaintenanceTemplate> templates;
         if (request.getTemplateIds() != null && !request.getTemplateIds().isEmpty()) {
@@ -192,7 +189,6 @@ public class MotorcycleService {
         }
 
         Integer currentMileage = motorcycle.getCurrentMileage();
-        LocalDate today = LocalDate.ofInstant(at, ZoneId.systemDefault());
 
         for (MaintenanceTemplate template : templates) {
             UUID scheduleId = scheduleIds.get(template.getId());
@@ -211,6 +207,8 @@ public class MotorcycleService {
                     .intervalDays(template.getDefaultIntervalDays())
                     .lastServiceMileage(currentMileage)
                     .lastServiceDate(today)
+                    .startMileage(currentMileage)
+                    .startDate(today)
                     .isActive(true)
                     .build();
 
@@ -250,8 +248,8 @@ public class MotorcycleService {
         motorcycle.setVin(request.getVin());
         motorcycle.setNotes(request.getNotes());
 
-        if (request.getCurrentMileage() != null) {
-            motorcycle.setCurrentMileage(request.getCurrentMileage());
+        if (request.getCurrentMileage() != null && !request.getCurrentMileage().equals(motorcycle.getCurrentMileage())) {
+            updateMileage(motorcycleId, request.getCurrentMileage(), userId, at);
         }
 
         if (request.getIsActive() != null) {
@@ -291,19 +289,10 @@ public class MotorcycleService {
 
     @Transactional
     public MotorcycleResponse updateMileage(UUID motorcycleId, Integer mileage, UUID userId, Instant at) {
-        Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
-                .filter(m -> m.getUser().getId().equals(userId))
-                .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
-
-        if (motorcycle.getUpdatedAt().isAfter(at)) {
-            throw new SupersededException();
-        }
-
-        motorcycle.setCurrentMileage(mileage);
-        motorcycle.setUpdatedAt(at);
-
-        Motorcycle saved = motorcycleRepository.save(motorcycle);
-        return toResponse(saved);
+        odometerService.saveReading(motorcycleId,
+                new SaveReadingRequest(mileage, LocalDate.ofInstant(at, ZoneId.systemDefault())), userId,
+                Change.create(UUID.randomUUID(), at));
+        return getMotorcycleById(motorcycleId, userId);
     }
 
     private MotorcycleResponse toResponse(Motorcycle motorcycle) {
@@ -343,6 +332,8 @@ public class MotorcycleService {
                 .intervalDays(schedule.getIntervalDays())
                 .lastServiceMileage(schedule.getLastServiceMileage())
                 .lastServiceDate(schedule.getLastServiceDate())
+                .startMileage(schedule.getStartMileage())
+                .startDate(schedule.getStartDate())
                 .nextDueMileage(schedule.getNextDueMileage())
                 .nextDueDate(schedule.getNextDueDate())
                 .isActive(schedule.getIsActive())

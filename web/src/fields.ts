@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { InputHTMLAttributes } from "react";
+import { today } from "./format";
 import type { Motorcycle } from "./types";
 
 /** Something people can edit. Forms, settings rows and edit sheets are all built from lists of these. */
@@ -46,10 +47,7 @@ export const readFields = (fields: Field[], form: FormData): FieldValues =>
   Object.fromEntries(
     fields.map(({ name, type }) => {
       const text = String(form.get(name) ?? "");
-      return [
-        name,
-        type !== "number" ? text : text ? Number(text) : undefined,
-      ];
+      return [name, type !== "number" ? text : text ? Number(text) : undefined];
     }),
   );
 
@@ -64,7 +62,9 @@ export function problem(input: HTMLInputElement | HTMLTextAreaElement) {
       : v.rangeUnderflow
         ? "Enter " + min + " or more."
         : v.rangeOverflow
-          ? "Enter " + max + " or less."
+          ? input.type === "date"
+            ? "Choose today or an earlier date."
+            : "Enter " + max + " or less."
           : input.validationMessage;
 }
 
@@ -127,6 +127,7 @@ export const newBikeOdometer: Field = {
   type: "number",
   required: true,
   min: 0,
+  wide: true,
 };
 export const reminderFields: Field[] = [
   {
@@ -137,45 +138,111 @@ export const reminderFields: Field[] = [
     required: true,
     min: 1,
     max: 30,
-    hint: "Include date-based tasks within this many days of their target, from 1 to 30.",
+    hint: "Tasks counted by time are due soon this many days before, from 1 to 30.",
     show: (v) => v + (v === "1" ? " day" : " days"),
   },
   {
     name: "reminderThresholdPercent",
-    label: "Mileage remaining",
+    label: "Distance left",
     type: "number",
     icon: Gauge,
     required: true,
     min: 1,
     max: 50,
-    hint: "Include mileage tasks when this percentage of their interval remains, from 1 to 50.",
+    hint: "Tasks counted by distance are due soon when this much of their interval is left, from 1 to 50.",
     show: (v) => v + "%",
   },
 ];
-export const logFields: Field[] = [
+export const odometerFields: Field[] = [
   {
-    name: "dateOfService",
-    label: "Service date",
-    type: "date",
-    required: true,
-  },
-  {
-    name: "mileageAtService",
-    label: "Odometer at service (km)",
+    name: "mileage",
+    label: "Odometer (km)",
     type: "number",
     required: true,
     min: 0,
   },
   {
-    name: "cost",
-    label: "Cost (PHP, optional)",
+    name: "dateRead",
+    label: "Date",
+    type: "date",
+    required: true,
+    get max() {
+      return today();
+    },
+  },
+];
+export const fuelFields = {
+  mileage: {
+    name: "mileage",
+    label: "Odometer (km)",
+    type: "number",
+    required: true,
+    min: 0,
+  },
+  litres: {
+    name: "litres",
+    label: "Litres",
+    type: "number",
+    required: true,
+    min: 0.001,
+    max: 9999,
+    step: "0.001",
+    inputMode: "decimal",
+  },
+  paid: {
+    name: "paid",
+    label: "Paid (₱)",
     type: "number",
     min: 0,
     step: "0.01",
     inputMode: "decimal",
   },
-  { name: "notes", label: "Notes (optional)", type: "notes" },
-];
+  dateFilled: {
+    name: "dateFilled",
+    label: "Date",
+    type: "date",
+    required: true,
+    get max() {
+      return today();
+    },
+  },
+  notes: { name: "notes", label: "Notes", type: "notes" },
+} satisfies Record<string, Field>;
+export const visitFields = {
+  dateOfService: {
+    name: "dateOfService",
+    label: "Date",
+    type: "date",
+    required: true,
+    get max() {
+      return today();
+    },
+  },
+  mileage: {
+    name: "mileage",
+    label: "Odometer (km)",
+    type: "number",
+    required: true,
+    min: 0,
+  },
+  total: {
+    name: "total",
+    label: "Total cost (₱)",
+    type: "number",
+    min: 0,
+    step: "0.01",
+    inputMode: "decimal",
+  },
+  cost: {
+    name: "cost",
+    label: "Cost (₱)",
+    type: "number",
+    min: 0,
+    step: "0.01",
+    inputMode: "decimal",
+  },
+  notes: { name: "notes", label: "Notes", type: "notes" },
+} satisfies Record<string, Field>;
 export const intervalFields = {
   km: {
     name: "intervalMileage",

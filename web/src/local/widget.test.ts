@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { Motorcycle, Schedule } from "../types";
+import type { Motorcycle, Schedule, UserProfile } from "../types";
 import { widgetBikes } from "./widget";
 
 const bike = (id: string, currentMileage: number) =>
@@ -22,8 +22,12 @@ const oil = (motorcycleId: string, nextDueMileage: number, isActive = true) =>
     nextDueMileage,
     isActive,
   });
+const profile = {
+  reminderThresholdDays: 7,
+  reminderThresholdPercent: 10,
+} as UserProfile;
 const show = (motorcycles: Motorcycle[], schedules: Schedule[]) =>
-  widgetBikes({ motorcycles, schedules }, "2026-12-29").map((b) =>
+  widgetBikes({ motorcycles, schedules, profile }, "2026-12-29").map((b) =>
     [b.id, b.task, b.value, b.unit].filter(Boolean).join(" "),
   );
 

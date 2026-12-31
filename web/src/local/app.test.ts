@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Op } from "./store";
 
-const { post, toast, store } = vi.hoisted(() => {
+const { post, prefs, toast, store } = vi.hoisted(() => {
   const waiting: Op[] = [];
   return {
     post: vi.fn(),
+    prefs: vi.fn(),
     toast: {
       loading: vi.fn(),
       success: vi.fn(),
@@ -16,7 +17,13 @@ const { post, toast, store } = vi.hoisted(() => {
     store: {
       waiting,
       onChange: () => {},
-      meta: async () => ({ url: "http://10.0.0.2:4174", token: "t" }),
+      upgrade: async () => {},
+      meta: async () => ({
+        url: "http://10.0.0.2:4174",
+        token: "t",
+        serverId: "s",
+        checkpoint: "c",
+      }),
       setMeta: async () => {},
       outbox: async () => waiting.map((op, seq) => ({ seq, op, error: null })),
       acknowledge: async () => {
@@ -34,10 +41,11 @@ vi.mock("@capacitor/core", () => ({
   SystemBarsStyle: {},
 }));
 vi.mock("@capacitor/preferences", () => ({
-  Preferences: { set: async () => {}, remove: async () => {} },
+  Preferences: { set: prefs, remove: async () => {} },
 }));
 vi.mock("./db", () => ({ openPhoneDb: async () => ({}) }));
 vi.mock("./store", () => ({
+  MismatchError: class extends Error {},
   Store: function () {
     return store;
   },
@@ -58,6 +66,12 @@ const answer = (status: string) => async (r: { data: { ops: Op[] } }) => ({
       schedules: [],
       serviceLogs: [],
       templates: [],
+      readings: [],
+      fuel: [],
+      visits: [],
+      deletedIds: [],
+      serverId: "s",
+      checkpoint: "c",
       results: r.data.ops.map((o) => ({ id: o.id, status })),
     },
   },
@@ -101,6 +115,18 @@ it("says a save is kept when the server is off, but not on later automatic tries
   post.mockImplementation(answer("APPLIED"));
   await syncNow();
   expect(toast.success).toHaveBeenCalledOnce();
+});
+it("lets the server refuse background sync after it was reset", async () => {
+  post.mockRejectedValue(new Error("ECONNREFUSED"));
+  await save();
+  await syncNow().catch(() => {});
+  await vi.waitFor(() => expect(prefs).toHaveBeenCalled());
+  const { body } = JSON.parse(prefs.mock.calls.at(-1)![0].value);
+  expect(JSON.parse(body)).toMatchObject({
+    ops: [{ id: "1" }],
+    serverId: "s",
+    checkpoint: "c",
+  });
 });
 it("stays silent when there is nothing to send", async () => {
   post.mockImplementation(answer("APPLIED"));

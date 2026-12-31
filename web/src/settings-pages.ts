@@ -1,23 +1,25 @@
 import {
   Bell,
+  Bike,
   Info,
+  Moon,
   Server,
   ShieldCheck,
-  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 import { isApp } from "./api";
 
 const pages = [
-  { id: "sync", title: "Sync", icon: Server, app: true },
+  { id: "bikes", title: "Bikes", icon: Bike },
   {
     id: "reminders",
     title: "Reminders",
     icon: Bell,
-    note: "Due-soon labels on the Dashboard and bike pages use their own limits.",
+    note: "These limits also decide what Home calls due soon.",
   },
-  { id: "preferences", title: "Preferences", icon: SlidersHorizontal },
-  { id: "privacy", title: "Privacy", icon: ShieldCheck },
+  { id: "appearance", title: "Appearance", icon: Moon },
+  { id: "data", title: "Data", icon: ShieldCheck },
+  { id: "sync", title: "Sync", icon: Server, app: true },
   { id: "about", title: "About", icon: Info },
 ] as const satisfies {
   id: string;
@@ -29,7 +31,7 @@ const pages = [
   app?: boolean;
 }[];
 export type SettingsPageId = (typeof pages)[number]["id"];
-/** The categories of the settings, in order. Preferences.tsx has their rows. */
+/** The settings, in order. Preferences.tsx has their content. */
 export const settingsPages: {
   id: SettingsPageId;
   title: string;

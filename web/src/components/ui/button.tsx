@@ -12,7 +12,7 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40",
         outline:
-          "border bg-background shadow-none hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border bg-background shadow-none hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/15 dark:hover:bg-input/50",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
@@ -56,7 +56,7 @@ function Button({
       data-size={size}
       className={cn(
         buttonVariants({ variant, size, className }),
-        "max-md:min-h-11 max-md:min-w-11 max-md:rounded-full max-md:text-[15px]",
+        "max-md:min-h-12 max-md:min-w-12 max-md:rounded-full max-md:text-[15px]",
       )}
       {...props}
     />
