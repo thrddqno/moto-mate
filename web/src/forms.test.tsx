@@ -319,3 +319,45 @@ it("gives a single service the total as its cost, and edits it without losing it
     services: [{ id: "l", scheduleId: "gone", cost: 520, notes: "Shell" }],
   });
 });
+
+it("copies a refused change into a new entry, also one from before visits", async () => {
+  const { draftOf, keepDraft } = await import("./drafts");
+  expect(draftOf("DELETE_FUEL", {})).toBeNull();
+  const copied = (type: string, body: object) => {
+    const { kind, draft } = draftOf(type, body)!;
+    keepDraft(kind, "b", draft);
+  };
+  copied("CREATE_LOG", {
+    scheduleId: "Gear Oil",
+    dateOfService: "2026-12-01",
+    mileageAtService: 14000,
+    cost: 180,
+    notes: "SAE 90",
+  });
+  showService();
+  await press("Save service");
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0][2]).toMatchObject({
+    dateOfService: "2026-12-01",
+    mileage: 14000,
+    services: [
+      { id: uuid, scheduleId: "Gear Oil", cost: 180, notes: "SAE 90" },
+    ],
+  });
+  copied("SAVE_FUEL", {
+    mileage: 142600,
+    dateFilled: today(),
+    litres: 4,
+    fullTank: false,
+    missedBefore: true,
+  });
+  server.readings = [];
+  showFuel();
+  await press("Save fuel");
+  await waitFor(() => expect(puts).toHaveLength(2));
+  expect(puts[1][2]).toMatchObject({
+    litres: 4,
+    fullTank: false,
+    missedBefore: true,
+  });
+});

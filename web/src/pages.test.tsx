@@ -346,3 +346,33 @@ it("lists tasks by status, and paused ones apart", async () => {
     await screen.findByRole("button", { name: "Log this service" }),
   ).toBeTruthy();
 });
+
+it("Fuel & costs: adds up fuel and services, and measures between full tanks", async () => {
+  const fill = (
+    id: string,
+    km: number,
+    daysAgo: number,
+    paid: number | null,
+  ) => ({
+    id,
+    motorcycleId: "a",
+    mileage: km,
+    dateFilled: addDays(today(), -daysAgo),
+    litres: 4,
+    paid,
+    fullTank: true,
+    missedBefore: false,
+    notes: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+  });
+  data.fuel = [fill("f1", 14000, 1, 250.1), fill("f2", 14200, 0, null)];
+  data.logs = [log("l", { cost: 100.2, dateOfService: today() })];
+  visit("/costs");
+  expect(await screen.findByText("50.0 km/L")).toBeTruthy();
+  expect(screen.getByText("Average of 1 full tank")).toBeTruthy();
+  expect(screen.getByText("Needs a full tank before this one")).toBeTruthy();
+  expect(
+    screen.getByText(/₱350.30 in these 12 months. 1 entry has no cost./),
+  ).toBeTruthy();
+});

@@ -7,7 +7,7 @@ import type { Editor } from "./app-context";
 import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { Switch } from "./components/ui/switch";
-import { dropDraft, keepDraft, readDraft } from "./drafts";
+import { dropDraft, keepDraft, readDraft, withoutTasks } from "./drafts";
 import {
   byUrgency,
   leftText,
@@ -192,12 +192,11 @@ function EntryForm({
     const mine = typed.current && readDraft(kind, bikeId);
     if (mine) {
       dropDraft(kind, bikeId);
-      const values = Object.fromEntries(
-        Object.entries(mine.values).filter(
-          ([name]) => !/^(task|id|cost|note):/.test(name),
-        ),
-      );
-      keepDraft(kind, to, { ...mine, id: crypto.randomUUID(), values });
+      keepDraft(kind, to, {
+        ...mine,
+        id: crypto.randomUUID(),
+        values: withoutTasks(mine.values),
+      });
     }
     edit({ kind, bike: to });
   };

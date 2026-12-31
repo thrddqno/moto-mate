@@ -30,5 +30,15 @@
     {"name": "same date uses the later entry", "logs": [["2026-06-14", 1, 10000], ["2026-06-14", 2, 10050]], "start": null, "last": ["2026-06-14", 10050]},
     {"name": "no services returns to the start", "logs": [], "start": ["2024-01-01", 100], "last": ["2024-01-01", 100]},
     {"name": "an unknown start stays unknown", "logs": [], "start": null, "last": null}
+  ],
+  "fuel": [
+    {"name": "two full tanks", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1200, 4, "full"]], "results": ["Needs a full tank before this one", 50], "average": 50},
+    {"name": "a partial fill between them counts next time", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-04", 1100, 1, "partial"], ["2026-12-08", 1200, 3, "full"]], "results": ["Needs a full tank before this one", "Partial fill, counted next time", 50], "average": 50},
+    {"name": "a missed fill-up starts again at a full tank", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1500, 4, "full", "missed"], ["2026-12-15", 1660, 4, "full"]], "results": ["Needs a full tank before this one", "Skipped, a fill-up was missed", 40], "average": 40},
+    {"name": "after a missed partial fill, a full tank is needed first", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1500, 1, "partial", "missed"], ["2026-12-15", 1660, 4, "full"], ["2026-12-20", 1820, 4, "full"]], "results": ["Needs a full tank before this one", "Skipped, a fill-up was missed", "Needs a full tank before this one", 40], "average": 40},
+    {"name": "a reversed odometer has no figure, and measuring goes on from there", "fills": [["2026-12-01", 1500, 4, "full"], ["2026-12-08", 1200, 4, "full"], ["2026-12-15", 1400, 4, "full"]], "results": ["Needs a full tank before this one", "Check the odometer", 50], "average": 50},
+    {"name": "an impossible figure is not shown or averaged", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 9000, 4, "full"], ["2026-12-15", 9019, 4, "full"], ["2026-12-22", 9219, 4, "full"]], "results": ["Needs a full tank before this one", "Check the litres or odometer", "Check the litres or odometer", 50], "average": 50},
+    {"name": "the average is distance over litres, not an average of averages", "fills": [["2026-12-01", 1000, 4, "full"], ["2026-12-08", 1060, 1, "full"], ["2026-12-15", 1180, 4, "full"]], "results": ["Needs a full tank before this one", 60, 30], "average": 36},
+    {"name": "nothing measured yet", "fills": [["2026-12-01", 1000, 4, "partial"]], "results": ["Partial fill, counted next time"], "average": null}
   ]
 }

@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
+import { useApp } from "../app-context";
+import { draftOf, keepDraft, withoutTasks } from "../drafts";
 import type { Field, FieldValues } from "../fields";
 import {
   EditFieldSheet,
@@ -368,6 +370,61 @@ function SavedCopyRow({ copy, done }: { copy: SavedCopy; done: () => void }) {
   );
 }
 
+/** What a refused change holds, so nothing typed is lost with it. */
+function Refused({
+  row: { op, error },
+  discard,
+}: {
+  row: OutboxRow;
+  discard: () => void;
+}) {
+  const { bikes, bike, open } = useApp(),
+    copy = draftOf(op.type, op.body),
+    own = bikes.find((b) => b.id === (op.bikeId ?? op.targetId)),
+    to = own ?? bike,
+    holds = facts(op.body as object);
+  return (
+    <li className="grid gap-3 bg-card px-4 py-3">
+      <div>
+        <p className="flex items-center gap-2 font-medium text-foreground">
+          <TriangleAlert className="size-5 text-destructive" />
+          {labels[op.type]}
+        </p>
+        {holds && <p className="break-words">{holds}</p>}
+        <p className="text-sm">
+          {time(op.occurredAt)}: {error}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {copy && to && (
+          <Button
+            variant="secondary"
+            className="h-12"
+            onClick={() => {
+              const { kind, draft } = copy;
+              keepDraft(kind, to.id, {
+                ...draft,
+                // Another bike has other tasks.
+                values: own ? draft.values : withoutTasks(draft.values),
+              });
+              open({ kind, bike: to.id });
+            }}
+          >
+            Copy to a new entry
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          className="h-12 text-destructive"
+          onClick={discard}
+        >
+          Discard
+        </Button>
+      </div>
+    </li>
+  );
+}
+
 export function HomeServer() {
   const phone = usePhoneStatus(),
     [connecting, connect] = useState(false),
@@ -463,20 +520,7 @@ export function HomeServer() {
           note="The server refused these changes, so they exist only on this phone."
         >
           {refused.map((r) => (
-            <SettingsRow
-              key={r.seq}
-              icon={TriangleAlert}
-              label={labels[r.op.type]}
-              detail={time(r.op.occurredAt) + ": " + r.error}
-            >
-              <Button
-                variant="secondary"
-                className="-mr-1"
-                onClick={() => setDiscarding(r.seq)}
-              >
-                Discard
-              </Button>
-            </SettingsRow>
+            <Refused key={r.seq} row={r} discard={() => setDiscarding(r.seq)} />
           ))}
         </SettingsSection>
       )}

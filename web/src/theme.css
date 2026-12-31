@@ -31,6 +31,9 @@
   --soon: #f5e5a0;
   --track: #80ad88;
   --paused: #b5b0a6;
+  /* Charts: apart from amber, which means action, and from the status colours. */
+  --chart-fuel: #3987e5;
+  --chart-service: #b0679f;
   --neutral-bar: #81796b;
   --radius: 0.5rem;
   /* Capacitor sets the first on phones; browsers know the second. */
@@ -61,6 +64,8 @@
   --overdue: #9c3425;
   --soon: #795b00;
   --track: #23512d;
+  --chart-fuel: #2a78d6;
+  --chart-service: #a3478f;
   --paused: #615c53;
   color-scheme: light;
 }

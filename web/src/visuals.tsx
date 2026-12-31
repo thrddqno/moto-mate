@@ -160,7 +160,7 @@ function OdometerLine({ name, rows }: { name: string; rows: Dated[] }) {
           <polyline
             points={points.map((p) => p.x + "," + p.y).join(" ")}
             fill="none"
-            stroke="var(--primary)"
+            stroke="var(--chart-fuel)"
             strokeWidth="2"
           />
           {points.map((p, i) => {
@@ -178,7 +178,7 @@ function OdometerLine({ name, rows }: { name: string; rows: Dated[] }) {
                   cx={p.x}
                   cy={p.y}
                   r="4"
-                  className="fill-primary stroke-primary stroke-0 transition-[stroke-width] group-focus-within:stroke-4 group-hover:stroke-4"
+                  className="fill-(--chart-fuel) stroke-(--chart-fuel) stroke-0 transition-[stroke-width] group-focus-within:stroke-4 group-hover:stroke-4"
                 />
               </Mark>
             );
@@ -202,87 +202,132 @@ const monthName = (month: string) =>
     year: "numeric",
     timeZone: "Asia/Manila",
   });
-export function MonthChart({
-  rows,
-  spend = false,
-}: {
+export type Series = {
+  name: string;
+  color: string;
   /** A missing amount was not recorded. */
   rows: { date: string; amount: number | null }[];
+};
+/** Twelve months of bars, each made up of its series from the bottom up. */
+export function MonthChart({
+  series,
+  spend = false,
+}: {
+  series: Series[];
   spend?: boolean;
 }) {
   const [box, width] = useWidth(),
     now = today().slice(0, 7),
+    amount = (v: number) =>
+      spend ? money(v) : number(v) + (v === 1 ? " service" : " services"),
     months = Array.from({ length: 12 }, (_, i) => {
       const d = new Date(now + "-01T12:00:00Z");
       d.setUTCMonth(d.getUTCMonth() - 11 + i);
-      return d.toISOString().slice(0, 7);
+      const month = d.toISOString().slice(0, 7),
+        parts = series.map((s) =>
+          sum(
+            s.rows.filter((r) => r.date.startsWith(month)).map((r) => r.amount),
+          ),
+        ),
+        total = sum(parts);
+      return {
+        month,
+        parts,
+        total,
+        label:
+          monthName(month) +
+          ": " +
+          amount(total) +
+          (series.length > 1 && total
+            ? " (" +
+              series
+                .flatMap((s, i) =>
+                  parts[i]
+                    ? [s.name.toLowerCase() + " " + amount(parts[i])]
+                    : [],
+                )
+                .join(", ") +
+              ")"
+            : ""),
+      };
     }),
-    values = months.map((m) =>
-      sum(rows.filter((r) => r.date.startsWith(m)).map((r) => r.amount)),
-    ),
-    max = Math.max(...values, 1),
+    rows = series.flatMap((s) => s.rows),
+    max = Math.max(...months.map((m) => m.total), 1),
     missing = rows.filter((r) => r.amount == null).length,
     step = width / 12,
-    bar = Math.min(36, step * 0.62),
-    amount = (v: number) =>
-      spend ? money(v) : number(v) + (v === 1 ? " service" : " services");
+    bar = Math.min(24, step * 0.62);
   if (!rows.length && !spend) return <Empty>No services logged yet.</Empty>;
   if (spend && !rows.some((r) => r.amount != null))
-    return (
-      <p>
-        No costs logged yet.{" "}
-        <span className="text-sm">Add cost when logging.</span>
-      </p>
-    );
+    return <p>No costs logged yet. Add what you paid when logging.</p>;
+  const bars = months.map(({ parts }, i) => {
+    let y = 95;
+    return parts.flatMap((v, s) => {
+      if (!v) return [];
+      // Two pixels apart, so the parts can be told apart without their colour.
+      const height = Math.max(2, (v / max) * 72 - (y < 95 ? 2 : 0));
+      y -= height + (y < 95 ? 2 : 0);
+      return [
+        <rect
+          key={s}
+          x={i * step + (step - bar) / 2}
+          y={y}
+          width={bar}
+          height={height}
+          rx="2"
+          style={{ fill: series[s].color }}
+          className="transition-opacity group-focus-within:opacity-75 group-hover:opacity-75"
+        />,
+      ];
+    });
+  });
   return (
     <>
+      {series.length > 1 && (
+        <ul className="mb-2 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+          {series.map((s) => (
+            <li key={s.name} className="flex items-center gap-1.5">
+              <span
+                className="size-2.5 rounded-xs"
+                style={{ background: s.color }}
+              />
+              {s.name}
+            </li>
+          ))}
+        </ul>
+      )}
       <div ref={box} className="w-full min-w-0">
         <svg
           data-chart
           viewBox={"0 0 " + width + " 116"}
           role="group"
           aria-label={
-            (spend ? "Monthly spending PHP" : "Services per month") +
+            (spend ? "Spending per month" : "Services per month") +
             ", " +
-            monthName(months[0]) +
+            monthName(months[0].month) +
             " to " +
             monthName(now) +
             ". " +
-            values
-              .map((v, i) => monthName(months[i]) + ": " + amount(v))
-              .join("; ")
+            months.map((m) => m.label).join("; ")
           }
           className="block h-auto w-full max-w-full min-w-0"
         >
           <text x="0" y="12" {...axisText}>
-            {spend ? "PHP" : "Services"} · max {number(max)}
+            Most in a month: {amount(max)}
           </text>
-          {values.map((v, i) => (
+          {months.map((m, i) => (
             <Mark
-              key={i}
+              key={m.month}
               x={i * step}
               width={step}
               height={96}
-              label={
-                monthName(months[i]) +
-                ": " +
-                amount(v) +
-                (months[i] === now ? ", to date" : "")
-              }
+              label={m.label + (m.month === now ? ", to date" : "")}
             >
-              <rect
-                x={i * step + (step - bar) / 2}
-                y={95 - (v / max) * 72}
-                width={bar}
-                height={(v / max) * 72}
-                rx="3"
-                className="fill-primary transition-opacity group-focus-within:opacity-75 group-hover:opacity-75"
-              />
+              {bars[i]}
             </Mark>
           ))}
           <path d={`M0 96H${width}`} stroke="var(--border)" />
           <text x="0" y="112" {...axisText}>
-            {monthName(months[0])}
+            {monthName(months[0].month)}
           </text>
           <text x={width} y="112" textAnchor="end" {...axisText}>
             {monthName(now)} to date
@@ -290,13 +335,12 @@ export function MonthChart({
         </svg>
       </div>
       <p className="mt-2 text-sm">
-        {spend
-          ? money(values.reduce((a, b) => a + b, 0)) +
-            " recorded; " +
+        {amount(sum(months.map((m) => m.total)))} in these 12 months.
+        {spend &&
+          missing > 0 &&
+          " " +
             missing +
-            (missing === 1 ? " record has no cost." : " records have no cost.")
-          : amount(values.reduce((a, b) => a + b, 0)) +
-            " in the last 12 months."}
+            (missing === 1 ? " entry has no cost." : " entries have no cost.")}
       </p>
     </>
   );

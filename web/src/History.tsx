@@ -172,9 +172,15 @@ export function HistoryPage({ visitId }: { visitId?: string }) {
       </Panel>
       <Panel title="Services per month">
         <MonthChart
-          rows={history.data.serviceLogs
-            .filter(inScope)
-            .map((l) => ({ date: l.dateOfService, amount: 1 }))}
+          series={[
+            {
+              name: "Services",
+              color: "var(--chart-service)",
+              rows: history.data.serviceLogs
+                .filter(inScope)
+                .map((l) => ({ date: l.dateOfService, amount: 1 })),
+            },
+          ]}
         />
       </Panel>
     </div>

@@ -98,7 +98,9 @@ it("opens the form for the widget's bike", async () => {
 });
 it("logs a service when that is picked", async () => {
   await tapWidget([click, nmax], "b", "Log service");
-  expect(await screen.findByRole("group", { name: "What was done?" })).toBeTruthy();
+  expect(
+    await screen.findByRole("group", { name: "What was done?" }),
+  ).toBeTruthy();
 });
 it("logs fuel when that is picked", async () => {
   await tapWidget([click, nmax], "b", "Log fuel");
