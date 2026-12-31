@@ -76,6 +76,10 @@ public class MotorcycleService {
                 .build();
     }
 
+    public List<MotorcycleResponse> getRemovedMotorcycles(UUID userId) {
+        return motorcycleRepository.findRemoved(userId).stream().map(this::toResponse).toList();
+    }
+
     public MotorcycleResponse getMotorcycleById(UUID motorcycleId, UUID userId) {
         Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
                 .filter(m -> m.getUser().getId().equals(userId))

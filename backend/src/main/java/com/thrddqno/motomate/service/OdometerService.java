@@ -34,6 +34,10 @@ public class OdometerService {
                 .map(this::toResponse).toList();
     }
 
+    public List<OdometerReadingResponse> getHistory(UUID userId, boolean removedOnly) {
+        return readingRepository.findHistory(userId, removedOnly).stream().map(this::toResponse).toList();
+    }
+
     /** Creates or replaces the reading with this ID. */
     @Transactional
     public OdometerReadingResponse saveReading(UUID motorcycleId, SaveReadingRequest request, UUID userId, Change change) {

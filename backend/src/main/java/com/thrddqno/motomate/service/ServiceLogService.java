@@ -47,6 +47,10 @@ public class ServiceLogService {
                 .toList();
     }
 
+    public List<ServiceLogResponse> getHistory(UUID userId, boolean removedOnly) {
+        return serviceLogRepository.findHistory(userId, removedOnly).stream().map(this::toResponse).toList();
+    }
+
     public PagedResponse<ServiceLogResponse> getServiceLogsPaginated(
             UUID motorcycleId, UUID userId, String templateName, int page, int size) {
         motorcycleRepository.findById(motorcycleId)

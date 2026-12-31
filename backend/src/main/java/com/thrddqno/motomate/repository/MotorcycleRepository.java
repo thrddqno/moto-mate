@@ -36,4 +36,8 @@ public interface MotorcycleRepository extends JpaRepository<Motorcycle, UUID> {
 
     @Query(value = "SELECT * FROM moto_mate.motorcycles WHERE id = :id", nativeQuery = true)
     Optional<Motorcycle> findByIdIncludingDeleted(@Param("id") UUID id);
+
+    @Query(value = "SELECT * FROM moto_mate.motorcycles WHERE user_id = :userId AND deleted_at IS NOT NULL " +
+            "ORDER BY deleted_at DESC", nativeQuery = true)
+    List<Motorcycle> findRemoved(@Param("userId") UUID userId);
 }

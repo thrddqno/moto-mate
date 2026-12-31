@@ -271,6 +271,27 @@ class SyncIntegrationTest {
     }
 
     @Test
+    void removedBikesKeepTheirHistoryForAppsThatAskForIt() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String old = sync(log(id, 10, 1300), op("DELETE_BIKE", bike, 20, "{}"));
+        assertEquals(0, rowsWithId(old, "motorcycles", bike));
+        assertEquals(0, rowsWithId(old, "serviceLogs", id));
+        assertEquals((Object) null, JsonPath.read(old, "$.data.removed"));
+
+        String asked = send("{\"ops\":[],\"history\":true}").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(0, rowsWithId(asked, "motorcycles", bike));
+        assertRemovedBikeIn(asked, "$.data.removed.", id);
+        assertRemovedBikeIn(get("/history"), "$.data.", id);
+    }
+
+    private void assertRemovedBikeIn(String json, String at, String log) {
+        assertEquals(1, JsonPath.<List<?>>read(json, at + "removedBikes[?(@.id=='" + bike + "')]").size());
+        assertEquals(1, JsonPath.<List<?>>read(json, at + "serviceLogs[?(@.id=='" + log + "')]").size());
+        assertEquals(1, JsonPath.<List<?>>read(json, at + "readings[?(@.id=='" + bike + "')]").size());
+    }
+
+    @Test
     void correctingOrDeletingAWrongEntryPutsEveryDuePointBack() throws Exception {
         String before = sync();
         String wrong = UUID.randomUUID().toString(), log = UUID.randomUUID().toString();

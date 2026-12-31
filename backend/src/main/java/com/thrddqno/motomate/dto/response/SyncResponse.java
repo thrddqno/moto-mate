@@ -3,7 +3,11 @@ package com.thrddqno.motomate.dto.response;
 import java.util.List;
 import java.util.UUID;
 
-/** Outcome of each change, plus every current record so the phone can replace its copy. */
+/**
+ * Outcome of each change, plus every current record so the phone can replace its copy.
+ *
+ * @param removed the history of removed bikes, when asked for; null otherwise
+ */
 public record SyncResponse(
         List<Result> results,
         List<MotorcycleResponse> motorcycles,
@@ -14,7 +18,8 @@ public record SyncResponse(
         UserProfileResponse profile,
         List<UUID> deletedIds,
         UUID serverId,
-        UUID checkpoint) {
+        UUID checkpoint,
+        HistoryResponse removed) {
 
     public enum Status { APPLIED, SUPERSEDED, REJECTED, CONFLICT }
 

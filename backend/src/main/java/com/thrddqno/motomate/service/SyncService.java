@@ -48,6 +48,7 @@ public class SyncService {
     private final OdometerService odometerService;
     private final SyncStateService state;
     private final RecalculationService recalculate;
+    private final HistoryService historyService;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final EntityManager entityManager;
@@ -79,7 +80,8 @@ public class SyncService {
                 userService.getUserProfile(userId),
                 state.deletedIds(userId),
                 state.serverId(),
-                state.newCheckpoint());
+                state.newCheckpoint(),
+                Boolean.TRUE.equals(request.history()) ? historyService.getHistory(userId, true) : null);
     }
 
     private Result replay(SyncRequest.Op op, UUID userId) {

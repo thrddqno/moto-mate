@@ -16,10 +16,12 @@ import java.util.UUID;
 /**
  * @param serverId   the database the phone last synced with; null when it never has, or from an older app
  * @param checkpoint the one the phone last received; null in the same cases
+ * @param history    also return the history of removed bikes, which older apps would show as current
  * @param restore    the phone's own records, to add those this database lacks or has older versions of
  */
 public record SyncRequest(
-        @NotNull @Size(max = 500) List<@NotNull @Valid Op> ops, UUID serverId, UUID checkpoint, Records restore) {
+        @NotNull @Size(max = 500) List<@NotNull @Valid Op> ops, UUID serverId, UUID checkpoint, Records restore,
+        Boolean history) {
 
     /**
      * One change made on the phone.

@@ -172,4 +172,10 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
 
     @Query(value = "SELECT * FROM moto_mate.service_logs WHERE id = :id", nativeQuery = true)
     Optional<ServiceLog> findByIdIncludingDeleted(@Param("id") UUID id);
+
+    /** Of every bike the user has or had. */
+    @Query(value = "SELECT x.* FROM moto_mate.service_logs x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id " +
+            "WHERE m.user_id = :userId AND x.deleted_at IS NULL AND (m.deleted_at IS NOT NULL OR NOT :removedOnly) " +
+            "ORDER BY x.created_at DESC, x.id", nativeQuery = true)
+    List<ServiceLog> findHistory(@Param("userId") UUID userId, @Param("removedOnly") boolean removedOnly);
 }

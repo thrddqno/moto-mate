@@ -14,4 +14,10 @@ public interface OdometerReadingRepository extends JpaRepository<OdometerReading
 
     @Query(value = "SELECT * FROM moto_mate.odometer_readings WHERE id = :id", nativeQuery = true)
     Optional<OdometerReading> findByIdIncludingDeleted(@Param("id") UUID id);
+
+    /** Of every bike the user has or had. */
+    @Query(value = "SELECT x.* FROM moto_mate.odometer_readings x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id " +
+            "WHERE m.user_id = :userId AND x.deleted_at IS NULL AND (m.deleted_at IS NOT NULL OR NOT :removedOnly) " +
+            "ORDER BY x.created_at DESC, x.id", nativeQuery = true)
+    List<OdometerReading> findHistory(@Param("userId") UUID userId, @Param("removedOnly") boolean removedOnly);
 }
