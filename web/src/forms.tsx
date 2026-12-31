@@ -8,14 +8,7 @@ import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { Switch } from "./components/ui/switch";
 import { dropDraft, keepDraft, readDraft, withoutTasks } from "./drafts";
-import {
-  byUrgency,
-  leftText,
-  limits,
-  sum,
-  workText,
-  type Visit,
-} from "./display";
+import { byLeft, leftText, limits, sum, workText, type Visit } from "./display";
 import { fuelFields, odometerFields, readFields, visitFields } from "./fields";
 import { date, money, number, shortDate, today } from "./format";
 import { doubt, readOn, type Dated, type Doubt } from "./odometer";
@@ -674,7 +667,7 @@ function VisitForm({
           (a, b) =>
             Number(order.includes(b.s.id)) - Number(order.includes(a.s.id)) ||
             Number(!a.due) - Number(!b.due) ||
-            (a.due && b.due ? byUrgency(a.due, b.due) : 0) ||
+            (a.due && b.due ? byLeft(a.due, b.due) : 0) ||
             a.s.templateName.localeCompare(b.s.templateName),
         )
         .map(({ s, due }) => {

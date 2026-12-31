@@ -133,6 +133,18 @@ export const byUrgency = (a: DashboardItem, b: DashboardItem) => {
     share(a) - share(b)
   );
 };
+/** By the figure shown: what is due first, then kilometres left, then days left. */
+export const byLeft = (a: DashboardItem, b: DashboardItem) => {
+  const [x] = limits(a),
+    [y] = limits(b);
+  return (
+    statuses.indexOf(a.status) - statuses.indexOf(b.status) ||
+    Number(!x) - Number(!y) ||
+    (x && y
+      ? Number(x.unit === "days") - Number(y.unit === "days") || x.left - y.left
+      : 0)
+  );
+};
 type Limit = ReturnType<typeof limits>[number];
 /** "150 km over", "5 days left" or "Due today" */
 export function leftText({ left, unit }: Pick<Limit, "left" | "unit">) {
