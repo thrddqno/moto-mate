@@ -20,6 +20,7 @@ import {
   byUrgency,
   groupVisits,
   limits,
+  lastServiceDate,
   statusColor,
   statuses,
   used,
@@ -530,7 +531,7 @@ export function PhoneGarage({
             items.filter((i) => i.motorcycleId === b.id && i.status === s)
               .length,
           attention = ["OVERDUE", "DUE_SOON"].filter(count),
-          last = logs.find((l) => l.motorcycleId === b.id);
+          last = lastServiceDate(logs, b.id);
         return (
           <article
             key={b.id}
@@ -571,7 +572,7 @@ export function PhoneGarage({
                 ) : null}
                 <span className="text-muted-foreground">
                   {last
-                    ? "Last service " + date(last.dateOfService)
+                    ? "Last service " + date(last)
                     : "No services yet"}
                 </span>
               </div>

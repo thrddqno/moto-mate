@@ -8,10 +8,8 @@ export class ApiError extends Error {
 }
 /** True in the phone build, where records live on the device instead of behind an API. */
 export const isApp = import.meta.env.MODE === "app";
+/** Only while it loads: each write asks again, because the cookie it must match can change. */
 let csrf: Promise<string> | undefined;
-export function resetCsrf() {
-  csrf = undefined;
-}
 export async function request<T>(
   path: string,
   method = "GET",
@@ -27,9 +25,8 @@ export async function request<T>(
   if (method !== "GET") {
     csrf ??= request<{ token: string }>("/auth/csrf")
       .then((x) => x.token)
-      .catch((e) => {
+      .finally(() => {
         csrf = undefined;
-        throw e;
       });
     headers["X-XSRF-TOKEN"] = await csrf;
   }

@@ -20,6 +20,13 @@ export const groupVisits = (logs: ServiceLog[]) => {
     b[0].dateOfService.localeCompare(a[0].dateOfService),
   );
 };
+/** Logs come in the order they were entered, so the first is not always the latest service. */
+export const lastServiceDate = (logs: ServiceLog[], bikeId: string) =>
+  logs
+    .filter((l) => l.motorcycleId === bikeId)
+    .map((l) => l.dateOfService)
+    .sort()
+    .at(-1);
 export const statuses = ["OVERDUE", "DUE_SOON", "UPCOMING"];
 /** Kilometres and days, whichever runs out first leading. */
 export function limits(i: DashboardItem) {

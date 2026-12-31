@@ -3,11 +3,10 @@ import { it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import { Status, ErrorState } from "./ui";
 import { money } from "./format";
-import { request, resetCsrf } from "./api";
+import { request } from "./api";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  resetCsrf();
 });
 it("distinguishes missing cost from zero", () => {
   expect(money(null)).toBe("Not recorded");
@@ -171,4 +170,63 @@ it("ledger adds year dividers and conditional Bike/Cost columns", async () => {
   expect(screen.getByText("2026")).toBeTruthy();
   expect(screen.getByText("2025")).toBeTruthy();
   expect(screen.getAllByText("Service")).toHaveLength(1);
+});
+
+/** Checks tokens as the server does: the header must match the cookie, and each write changes the cookie. */
+const csrfServer = () => {
+  let cookie = "",
+    issued = 0;
+  return vi.fn(async (path: string, init: RequestInit) => {
+    const reply = (status: number, data?: unknown) => ({
+      ok: status < 400,
+      status,
+      json: async () => ({
+        success: status < 400,
+        data,
+        message: status < 400 ? "" : "Access denied",
+      }),
+    });
+    await Promise.resolve();
+    if (path.endsWith("/auth/csrf"))
+      return reply(200, { token: (cookie ||= "t" + ++issued) });
+    const sent = (init.headers as Record<string, string>)["X-XSRF-TOKEN"];
+    if (sent !== cookie) return reply(403);
+    cookie = "";
+    return reply(200, "saved");
+  });
+};
+it("saves three times in a row without reloading", async () => {
+  vi.stubGlobal("fetch", csrfServer());
+  for (const km of [1000, 1100, 1200])
+    expect(await request("/motorcycles/b/mileage", "PATCH", { km })).toBe(
+      "saved",
+    );
+});
+it("shares one token request between writes made together", async () => {
+  const server = csrfServer();
+  vi.stubGlobal("fetch", server);
+  await Promise.allSettled([
+    request("/users/me", "PUT", {}),
+    request("/users/me", "PUT", {}),
+  ]);
+  expect(
+    server.mock.calls.filter(([path]) => path.endsWith("/auth/csrf")),
+  ).toHaveLength(1);
+});
+it("tries again for a token after failing to get one", async () => {
+  const server = csrfServer();
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline")));
+  await expect(request("/users/me", "PUT", {})).rejects.toThrow("offline");
+  vi.stubGlobal("fetch", server);
+  expect(await request("/users/me", "PUT", {})).toBe("saved");
+});
+it("takes the last service by its date, not by when it was entered", async () => {
+  const { lastServiceDate } = await import("./display");
+  const logs = [
+    { motorcycleId: "b", dateOfService: "2025-01-05" },
+    { motorcycleId: "b", dateOfService: "2026-06-14" },
+    { motorcycleId: "other", dateOfService: "2026-12-01" },
+  ] as import("./types").ServiceLog[];
+  expect(lastServiceDate(logs, "b")).toBe("2026-06-14");
+  expect(lastServiceDate(logs, "none")).toBeUndefined();
 });

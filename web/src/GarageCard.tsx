@@ -3,6 +3,7 @@ import { Button } from "./components/ui/button";
 import { Panel, BikeOdometer } from "./visuals";
 import { Status } from "./ui";
 import { date } from "./format";
+import { lastServiceDate } from "./display";
 import type { Motorcycle, DashboardItem, ServiceLog } from "./types";
 export function GarageCard({
   bike: b,
@@ -51,8 +52,7 @@ export function GarageCard({
             ))}
           </div>
           <p className="text-sm">
-            Last service:{" "}
-            {date(logs.find((l) => l.motorcycleId === b.id)?.dateOfService)}
+            Last service: {date(lastServiceDate(logs, b.id))}
           </p>
           <div className="pointer-events-auto mt-3 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => onLog()}>
