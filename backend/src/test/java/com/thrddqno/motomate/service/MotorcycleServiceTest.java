@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
 import com.thrddqno.motomate.dto.request.UpdateMileageRequest;
 import com.thrddqno.motomate.dto.response.MotorcycleResponse;
@@ -103,6 +104,15 @@ class MotorcycleServiceTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> motorcycleService.getMotorcycleById(motorcycle.getId(), otherUser.getId()));
+    }
+
+    @Test
+    void getMotorcycleDetail_includesTheName() {
+        motorcycle.setName("Daily");
+        when(motorcycleRepository.findById(motorcycle.getId())).thenReturn(Optional.of(motorcycle));
+
+        assertEquals("Daily", new ObjectMapper().findAndRegisterModules().valueToTree(
+                motorcycleService.getMotorcycleDetail(motorcycle.getId(), user.getId())).path("name").asText());
     }
 
     @Test

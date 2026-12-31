@@ -18,6 +18,7 @@ import java.util.UUID;
 public class MotorcycleDetailResponse {
 
     private UUID id;
+    private String name;
     private String make;
     private String model;
     private Integer year;

@@ -134,6 +134,7 @@ public class MotorcycleService {
         
         return MotorcycleDetailResponse.builder()
                 .id(motorcycle.getId())
+                .name(motorcycle.getName())
                 .make(motorcycle.getMake())
                 .model(motorcycle.getModel())
                 .year(motorcycle.getYear())
