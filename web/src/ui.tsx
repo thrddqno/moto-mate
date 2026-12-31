@@ -287,6 +287,40 @@ export function Confirm({
     </AlertDialog>
   );
 }
+type Choice = { label: string; onClick: () => void };
+/** A question with two answers, the first being the safer one. Closing it answers nothing. */
+export function Ask({
+  title,
+  children,
+  first,
+  second,
+  close,
+}: {
+  title: string;
+  children: ReactNode;
+  first: Choice;
+  second: Choice;
+  close: () => void;
+}) {
+  return (
+    <AlertDialog open onOpenChange={(v) => !v && close()}>
+      <AlertDialogContent className="bg-card shadow-none">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{children}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button type="button" variant="outline" onClick={second.onClick}>
+            {second.label}
+          </Button>
+          <Button type="button" onClick={first.onClick}>
+            {first.label}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 export const FieldError = ({
   id,
   children,

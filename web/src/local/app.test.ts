@@ -17,6 +17,7 @@ const { post, prefs, toast, store } = vi.hoisted(() => {
     store: {
       waiting,
       onChange: () => {},
+      upgrade: async () => {},
       meta: async () => ({
         url: "http://10.0.0.2:4174",
         token: "t",

@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Gauge,
+  Pencil,
   Plus,
   Search,
   SlidersHorizontal,
@@ -110,7 +111,7 @@ function MileageButton({
 }) {
   return (
     <button
-      aria-label="Update mileage"
+      aria-label="Update odometer"
       onClick={onClick}
       className="press flex h-12 shrink-0 items-center gap-2 rounded-full bg-raised px-4 font-display text-xl active:rounded-2xl"
     >
@@ -419,10 +420,12 @@ function Visits({
   logs,
   bikes,
   limit,
+  onEdit,
 }: {
   logs: ServiceLog[];
   bikes: Motorcycle[];
   limit?: number;
+  onEdit?: (log: ServiceLog) => void;
 }) {
   const visits = groupVisits(logs).slice(0, limit);
   if (!visits.length)
@@ -440,15 +443,7 @@ function Visits({
             shortDate(first.dateOfService).replace(/[\d\s]/g, ""),
             Number(first.dateOfService.slice(8, 10)),
           ],
-          costs = visit.filter((l) => l.cost != null),
-          tasks = new Map<string, { times: number; notes: string[] }>();
-        for (const l of visit) {
-          const name = l.templateName || "Removed task",
-            task = tasks.get(name) || { times: 0, notes: [] };
-          task.times++;
-          if (l.notes) task.notes.push(l.notes);
-          tasks.set(name, task);
-        }
+          costs = visit.filter((l) => l.cost != null);
         return (
           <li key={first.id}>
             {!limit &&
@@ -487,20 +482,26 @@ function Visits({
                   )}
                 </p>
                 <ul className="mt-1 grid gap-1">
-                  {[...tasks].map(([name, { times, notes }]) => (
-                    <li key={name}>
-                      <span className="font-medium">{name}</span>
-                      {times > 1 && (
-                        <span className="text-sm text-muted-foreground">
-                          {" "}
-                          logged {times} times
+                  {visit.map((l) => (
+                    <li key={l.id}>
+                      {onEdit ? (
+                        <button
+                          type="button"
+                          className="-mx-2 flex min-h-12 w-full items-center justify-between gap-2 rounded-xl px-2 text-left font-medium active:bg-accent"
+                          aria-label={"Edit " + l.templateName}
+                          onClick={() => onEdit(l)}
+                        >
+                          {l.templateName || "Removed task"}
+                          <Pencil className="size-4 shrink-0 text-muted-foreground" />
+                        </button>
+                      ) : (
+                        <span className="font-medium">
+                          {l.templateName || "Removed task"}
                         </span>
                       )}
-                      {notes.map((n, i) => (
-                        <p key={i} className="break-words text-sm">
-                          {n}
-                        </p>
-                      ))}
+                      {l.notes && (
+                        <p className="break-words text-sm">{l.notes}</p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -581,7 +582,7 @@ export function PhoneGarage({
                 className="relative h-12 px-5"
                 onClick={() => onMileage(b.id)}
               >
-                Update mileage
+                Update odometer
               </Button>
             </div>
           </article>
@@ -629,7 +630,7 @@ export function PhoneBike({
           </div>
         </div>
         <Button
-          aria-label="Update mileage"
+          aria-label="Update odometer"
           className="h-12 px-5"
           onClick={onMileage}
         >
@@ -721,6 +722,7 @@ export function PhoneBike({
 }
 
 export function PhoneHistory({
+  onEdit,
   clear,
   bikes,
   logs,
@@ -734,6 +736,7 @@ export function PhoneHistory({
   to,
   onTo,
 }: {
+  onEdit: (log: ServiceLog) => void;
   /** Drops the search and every filter. */
   clear: () => void;
   bikes: Motorcycle[];
@@ -847,7 +850,11 @@ export function PhoneHistory({
             </div>
           ) : (
             <div className="mt-4">
-              <Visits logs={visits as ServiceLog[]} bikes={bikes} />
+              <Visits
+                logs={visits as ServiceLog[]}
+                bikes={bikes}
+                onEdit={onEdit}
+              />
             </div>
           )}
         </>

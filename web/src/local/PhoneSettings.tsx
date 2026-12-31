@@ -23,8 +23,16 @@ import {
 } from "../settings";
 import { Confirm, Empty, ErrorState, Loading } from "../ui";
 import { phoneStore, send, syncNow } from "./app";
+import { date, money, number } from "../format";
+import type { OdometerReading, ServiceLog } from "../types";
 import { remindersOn, setReminders } from "./reminders";
-import { describe, type Op, type SavedCopy, type Unmatched } from "./store";
+import {
+  describe,
+  type Op,
+  type OutboxRow,
+  type SavedCopy,
+  type Unmatched,
+} from "./store";
 import { sendRecords, serverUrl, takeRecords } from "./sync";
 
 const labels: Record<Op["type"], string> = {
@@ -36,7 +44,10 @@ const labels: Record<Op["type"], string> = {
   UPDATE_SCHEDULE: "Schedule change",
   DELETE_SCHEDULE: "Schedule removal",
   CREATE_LOG: "Service log",
+  SAVE_LOG: "Service",
+  DELETE_LOG: "Service deletion",
   SAVE_READING: "Odometer reading",
+  DELETE_READING: "Reading deletion",
   UPDATE_NOTIFICATION_SETTINGS: "Reminder settings",
 };
 const time = (iso: string) =>
@@ -78,11 +89,14 @@ const usePhoneStatus = () =>
     queryFn: async () => {
       const store = await phoneStore(),
         outbox = await store.outbox(),
-        refused = outbox.filter((r) => r.error);
+        failed = outbox.filter((r) => r.error),
+        conflicts = failed.filter((r) => r.op.conflict),
+        refused = failed.filter((r) => !r.op.conflict);
       return {
         meta: await store.meta(),
+        conflicts,
         refused,
-        waiting: outbox.length - refused.length,
+        waiting: outbox.length - failed.length,
         reminders: await remindersOn(store),
       };
     },
@@ -103,15 +117,21 @@ export function HomeServerRow() {
           ? undefined
           : data.meta.mismatch
             ? "Paused"
-            : data.refused.length
-              ? data.refused.length + " couldn’t sync"
-              : !data.meta.url
-                ? "Not connected"
-                : data.waiting
-                  ? data.waiting + " waiting"
-                  : undefined
+            : data.conflicts.length
+              ? data.conflicts.length + " to decide"
+              : data.refused.length
+                ? data.refused.length + " couldn’t sync"
+                : !data.meta.url
+                  ? "Not connected"
+                  : data.waiting
+                    ? data.waiting + " waiting"
+                    : undefined
       }
-      alert={!!data?.refused.length || !!data?.meta.mismatch}
+      alert={
+        !!data?.refused.length ||
+        !!data?.conflicts.length ||
+        !!data?.meta.mismatch
+      }
       to="/settings/server"
     />
   );
@@ -140,6 +160,74 @@ export function ReminderToggle() {
       disabled={!phone.data || change.isPending}
       onChange={(on) => change.mutate(on)}
     />
+  );
+}
+
+const facts = (x: object | null | undefined) => {
+  const e = { ...x } as Partial<ServiceLog & OdometerReading>,
+    km = e.mileageAtService ?? e.mileage,
+    on = e.dateOfService ?? e.dateRead;
+  return [
+    e.templateName,
+    km != null && number(km) + " km",
+    on && date(on),
+    e.cost != null && money(e.cost),
+    e.notes,
+  ]
+    .filter(Boolean)
+    .join(", ");
+};
+/** One entry changed here and deleted there, or the other way round. Both are kept until this is answered. */
+function Conflict({ row, done }: { row: OutboxRow; done: () => unknown }) {
+  const deletedHere = row.op.type.startsWith("DELETE_"),
+    bikeGone = row.error?.includes("bike");
+  const answer = useMutation({
+    mutationFn: async (insist: boolean) => {
+      const store = await phoneStore();
+      await (insist ? store.insist(row.seq) : store.discard(row.seq));
+    },
+    onSuccess: done,
+  });
+  return (
+    <section className="mt-7 grid gap-3 rounded-3xl border border-destructive/40 bg-card p-4">
+      <h2>{labels[row.op.type]}: which one to keep?</h2>
+      <p>
+        {deletedHere
+          ? "You deleted this entry here, but it was changed on another device."
+          : bikeGone
+            ? "You saved this entry here, but its bike was removed on another device."
+            : "You changed this entry here, but it was deleted on another device."}
+      </p>
+      <p className="font-medium text-foreground">
+        {deletedHere
+          ? "There: " + facts(row.op.conflict?.current)
+          : "Here: " + facts(row.op.body as object)}
+      </p>
+      {answer.error && (
+        <p role="alert" className="text-destructive">
+          {answer.error.message}
+        </p>
+      )}
+      <Button
+        className="h-12"
+        disabled={answer.isPending}
+        onClick={() => answer.mutate(false)}
+      >
+        {deletedHere ? "Keep it" : bikeGone ? "Leave removed" : "Leave deleted"}
+      </Button>
+      <Button
+        variant="secondary"
+        className="h-12"
+        disabled={answer.isPending}
+        onClick={() => answer.mutate(true)}
+      >
+        {deletedHere
+          ? "Delete anyway"
+          : bikeGone
+            ? "Restore the bike with it"
+            : "Restore with my changes"}
+      </Button>
+    </section>
   );
 }
 
@@ -263,7 +351,7 @@ export function HomeServer() {
   if (phone.error)
     return <ErrorState error={phone.error} retry={() => phone.refetch()} />;
   if (!phone.data) return <Loading />;
-  const { meta, refused, waiting } = phone.data;
+  const { meta, refused, waiting, conflicts } = phone.data;
   const save = async ({ url, token }: FieldValues) => {
     await (
       await phoneStore()
@@ -324,6 +412,15 @@ export function HomeServer() {
           </Empty>
         </div>
       )}
+      {conflicts.map((r) => (
+        <Conflict
+          key={r.seq}
+          row={r}
+          done={async () => {
+            await phone.refetch();
+          }}
+        />
+      ))}
       {refused.length > 0 && (
         <SettingsSection
           title="Couldn’t sync"

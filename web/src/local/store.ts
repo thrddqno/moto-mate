@@ -38,19 +38,29 @@ export type Op = {
     | "UPDATE_SCHEDULE"
     | "DELETE_SCHEDULE"
     | "CREATE_LOG"
+    | "SAVE_LOG"
+    | "DELETE_LOG"
     | "SAVE_READING"
+    | "DELETE_READING"
     | "UPDATE_NOTIFICATION_SETTINGS";
   targetId?: string;
   bikeId?: string;
   occurredAt: string;
   body: unknown;
   scheduleIds?: Record<string, string>;
+  /** For history entries: when the version this change was made from was last updated. */
+  base?: string;
+  /** The person saw the other version and chose this one. */
+  force?: boolean;
+  /** Kept on the phone: the server's version, when it asks which to keep. Null if deleted there. */
+  conflict?: { current: ServiceLog | OdometerReading | null };
 };
 export type Snapshot = {
   results: {
     id: string;
-    status: "APPLIED" | "SUPERSEDED" | "REJECTED";
+    status: "APPLIED" | "SUPERSEDED" | "REJECTED" | "CONFLICT";
     message: string | null;
+    current?: ServiceLog | OdometerReading | null;
   }[];
   motorcycles: Motorcycle[];
   schedules: Schedule[];
@@ -107,43 +117,65 @@ const checkDate = (v: unknown) => {
   check(!!v, "The date is required");
   check((v as string) <= today(), "The date can't be in the future");
 };
-/** A bike last synced by an older version has no readings yet, so its odometer stands in as one. */
-function odometerOf(
+/** The bike with its odometer, and the touched tasks with their due points, worked out from the changed entries. */
+function settled(
   s: State,
-  bike: Motorcycle,
-  readings: OdometerReading[],
-  logs: ServiceLog[],
-) {
-  const known = s.readings.some((r) => r.motorcycleId === bike.id);
-  const latest = s.serviceLogs
-    .filter((l) => l.motorcycleId === bike.id)
-    .reduce((max, l) => (l.dateOfService > max ? l.dateOfService : max), "");
-  const read = day(bike.updatedAt);
-  const stand: OdometerReading[] = known
-    ? []
-    : [
-        {
-          id: bike.id,
-          motorcycleId: bike.id,
-          mileage: bike.currentMileage,
-          dateRead: latest > read ? latest : read,
-          source: "IMPORTED",
-          createdAt: s.serviceLogs.reduce(
-            (max, l) =>
-              l.motorcycleId === bike.id &&
-              Date.parse(l.createdAt) > Date.parse(max)
-                ? l.createdAt
-                : max,
-            bike.updatedAt,
-          ),
-          updatedAt: bike.updatedAt,
-        },
-      ];
-  return withOdometer(
-    bike,
-    [...stand, ...s.readings, ...readings],
-    [...s.serviceLogs, ...logs],
-  );
+  bikeId: string,
+  scheduleIds: string[],
+  at: string,
+): State {
+  return {
+    ...s,
+    motorcycles: s.motorcycles.map((b) =>
+      b.id === bikeId ? withOdometer(b, s.readings, s.serviceLogs) : b,
+    ),
+    schedules: s.schedules.map((x) =>
+      scheduleIds.includes(x.id)
+        ? withLastDone({ ...x, updatedAt: at }, s.serviceLogs)
+        : x,
+    ),
+  };
+}
+/** Tasks that started counting from a mistyped reading follow its correction, as in OdometerService. */
+function movedStart(s: State, bikeId: string, from: number, to: number): State {
+  if (from === to) return s;
+  return {
+    ...s,
+    motorcycles: s.motorcycles.map((b) =>
+      b.id === bikeId && b.initialMileage === from
+        ? { ...b, initialMileage: to }
+        : b,
+    ),
+    schedules: s.schedules.map((x) =>
+      x.motorcycleId === bikeId && x.startMileage === from
+        ? withLastDone({ ...x, startMileage: to }, s.serviceLogs)
+        : x,
+    ),
+  };
+}
+const without = <T extends { id: string }>(list: T[], id: string) =>
+  list.filter((x) => x.id !== id);
+/** The writes that turn one state into the other. */
+function difference(before: State, after: State): Statement[] {
+  return (
+    [
+      ["bike", "motorcycles"],
+      ["schedule", "schedules"],
+      ["log", "serviceLogs"],
+      ["reading", "readings"],
+    ] as const
+  ).flatMap(([kind, list]) => {
+    const old = new Map<string, unknown>(before[list].map((x) => [x.id, x])),
+      kept = new Set(after[list].map((x) => x.id));
+    return [
+      ...after[list]
+        .filter((x) => old.get(x.id) !== x)
+        .map((x) => put(kind, x.id, x)),
+      ...before[list]
+        .filter((x) => !kept.has(x.id))
+        .map((x) => drop(kind, x.id)),
+    ];
+  });
 }
 /** The server's column sizes, checked now rather than failing at the next sync. */
 function checkBike(b: UpdateMotorcycleRequest) {
@@ -208,7 +240,9 @@ export function unmatched(
   // Changes still in the outbox explain a difference, and keep their content there.
   const created = outbox
       .filter(
-        ({ op }) => op.type.startsWith("CREATE_") || op.type === "SAVE_READING",
+        ({ op }) =>
+          op.type.startsWith("CREATE_") ||
+          (op.type.startsWith("SAVE_") && !op.base),
       )
       .flatMap(({ op }) => [
         op.targetId,
@@ -302,6 +336,70 @@ export class Store {
       ]),
     );
   }
+  /** Sends a conflicting change again, now as the version to keep. */
+  async insist(seq: number) {
+    await this.exclusive(async () => {
+      const row = (await this.outbox()).find((r) => r.seq === seq);
+      if (!row) return;
+      const { conflict, ...op } = row.op;
+      void conflict;
+      await this.db.write([
+        { statement: "DELETE FROM outbox WHERE seq = ?", values: [seq] },
+        {
+          statement: "INSERT INTO outbox (op) VALUES (?)",
+          values: [
+            JSON.stringify({
+              ...op,
+              id: crypto.randomUUID(),
+              occurredAt: new Date().toISOString(),
+              force: true,
+            } satisfies Op),
+          ],
+        },
+      ]);
+    });
+    this.onChange();
+  }
+  /** Once, for records saved before readings and starting points existed. The server's migration does the same. */
+  upgrade() {
+    return this.exclusive(async () => {
+      if ((await this.meta()).readings) return;
+      const s = await this.state();
+      await this.db.write([
+        ...s.motorcycles
+          .filter((b) => !s.readings.some((r) => r.motorcycleId === b.id))
+          .map((b) => {
+            const logs = s.serviceLogs.filter((l) => l.motorcycleId === b.id),
+              last = (a: string, b: string) => (a > b ? a : b);
+            return put("reading", b.id, {
+              id: b.id,
+              motorcycleId: b.id,
+              mileage: b.currentMileage,
+              dateRead: logs
+                .map((l) => l.dateOfService)
+                .reduce(last, day(b.updatedAt)),
+              source: "IMPORTED",
+              createdAt: logs.map((l) => l.createdAt).reduce(last, b.updatedAt),
+              updatedAt: b.updatedAt,
+            } satisfies OdometerReading);
+          }),
+        ...s.schedules
+          .filter(
+            (x) =>
+              x.startDate === undefined &&
+              !s.serviceLogs.some((l) => l.scheduleId === x.id),
+          )
+          .map((x) =>
+            put("schedule", x.id, {
+              ...x,
+              startMileage: x.lastServiceMileage,
+              startDate: x.lastServiceDate,
+            }),
+          ),
+        ...metaStatements({ readings: "1" }),
+      ]);
+    });
+  }
   async meta(): Promise<Record<string, string>> {
     const rows = await this.db.query<{ key: string; value: string }>(
       "SELECT key, value FROM meta",
@@ -332,6 +430,18 @@ export class Store {
           statements.push({
             statement: "UPDATE outbox SET error = ? WHERE seq = ?",
             values: [result.message || "Refused by the server", row.seq],
+          });
+        else if (result.status === "CONFLICT")
+          statements.push({
+            statement: "UPDATE outbox SET op = ?, error = ? WHERE seq = ?",
+            values: [
+              JSON.stringify({
+                ...row.op,
+                conflict: { current: result.current ?? null },
+              }),
+              result.message || "Changed on another device",
+              row.seq,
+            ],
           });
         else
           statements.push({
@@ -367,7 +477,12 @@ export class Store {
     if (method === "GET") return this.read(parts, url.searchParams);
     const result = await this.exclusive(() =>
       // Same as going over the wire: undefined fields disappear.
-      this.change(parts, method, JSON.parse(JSON.stringify(body ?? {}))),
+      this.change(
+        parts,
+        method,
+        JSON.parse(JSON.stringify(body ?? {})),
+        url.searchParams,
+      ),
     );
     this.onChange();
     return result;
@@ -410,7 +525,12 @@ export class Store {
     throw new ApiError("Not available on the phone", 404);
   }
 
-  private async change(parts: string[], method: string, body: unknown) {
+  private async change(
+    parts: string[],
+    method: string,
+    body: unknown,
+    query: URLSearchParams,
+  ) {
     const s = await this.state(),
       [root, bikeId, sub, childId] = parts,
       route = [method, root, sub].filter(Boolean).join(" ");
@@ -468,35 +588,105 @@ export class Store {
       ]);
       return next;
     }
-    if (
-      route === "PATCH motorcycles mileage" ||
-      route === "POST motorcycles readings"
-    ) {
-      const b = body as { mileage: number; dateRead?: string },
-        at = new Date().toISOString();
+    if (route === "PATCH motorcycles mileage") {
+      await this.change(
+        ["motorcycles", bikeId, "readings"],
+        "POST",
+        { mileage: (body as { mileage: number }).mileage, dateRead: today() },
+        query,
+      );
+      return (await this.state()).motorcycles.find((b) => b.id === bikeId);
+    }
+    if (sub === "logs" || sub === "readings") {
+      const id = childId ?? crypto.randomUUID(),
+        old = (sub === "logs" ? s.serviceLogs : s.readings).find(
+          (x) => x.id === id,
+        ),
+        base = query.get("base") ?? undefined,
+        force = query.get("force") === "true" || undefined,
+        at = editTime(old?.updatedAt),
+        op = { targetId: id, bikeId: bike.id, occurredAt: at, base, force };
+      if (method === "DELETE") {
+        if (!old) return null;
+        if (!force && base && Date.parse(old.updatedAt) > Date.parse(base))
+          throw new ApiError("This entry was changed on another device", 409);
+        const next = settled(
+          {
+            ...s,
+            serviceLogs: without(s.serviceLogs, id),
+            readings: without(s.readings, id),
+          },
+          bike.id,
+          "scheduleId" in old ? [old.scheduleId] : [],
+          at,
+        );
+        await save(
+          { ...op, type: sub === "logs" ? "DELETE_LOG" : "DELETE_READING" },
+          difference(s, next),
+        );
+        return null;
+      }
+      if (!old && base && !force)
+        throw new ApiError("This entry was deleted on another device", 409);
+      if (sub === "logs") {
+        const b = body as CreateServiceLogRequest,
+          schedule = s.schedules.find(
+            (x) => x.id === b.scheduleId && x.motorcycleId === bike.id,
+          ),
+          before = old as ServiceLog | undefined,
+          // An old service can be corrected after its task was removed.
+          task = schedule ?? (before?.scheduleId === b.scheduleId && before);
+        if (!task) throw missing("Schedule");
+        checkMileage(b.mileageAtService);
+        checkDate(b.dateOfService);
+        const log: ServiceLog = {
+          id,
+          scheduleId: b.scheduleId,
+          motorcycleId: bike.id,
+          templateId: task.templateId,
+          templateName: task.templateName,
+          mileageAtService: b.mileageAtService,
+          dateOfService: b.dateOfService,
+          cost: b.cost ?? null,
+          notes: b.notes ?? null,
+          createdAt: old?.createdAt ?? at,
+          updatedAt: at,
+        };
+        const next = settled(
+          { ...s, serviceLogs: [...without(s.serviceLogs, id), log] },
+          bike.id,
+          [log.scheduleId, ...(before ? [before.scheduleId] : [])],
+          at,
+        );
+        await save({ ...op, type: "SAVE_LOG" }, difference(s, next));
+        return log;
+      }
+      const b = body as { mileage: number; dateRead: string },
+        before = old as OdometerReading | undefined;
       checkMileage(b.mileage);
+      checkDate(b.dateRead);
       const reading: OdometerReading = {
-        id: crypto.randomUUID(),
+        id,
         motorcycleId: bike.id,
         mileage: b.mileage,
-        dateRead: b.dateRead ?? today(),
-        source: "STANDALONE",
-        createdAt: at,
+        dateRead: b.dateRead,
+        source: before?.source === "STARTING" ? "STARTING" : "STANDALONE",
+        createdAt: old?.createdAt ?? at,
         updatedAt: at,
       };
-      checkDate(reading.dateRead);
-      const next = odometerOf(s, bike, [reading], []);
-      await save(
-        {
-          type: "SAVE_READING",
-          targetId: reading.id,
-          bikeId: bike.id,
-          occurredAt: at,
-        },
-        [put("reading", reading.id, reading), put("bike", bike.id, next)],
-        { mileage: reading.mileage, dateRead: reading.dateRead },
+      const next = settled(
+        movedStart(
+          { ...s, readings: [...without(s.readings, id), reading] },
+          bike.id,
+          before?.mileage ?? b.mileage,
+          b.mileage,
+        ),
+        bike.id,
+        [],
+        at,
       );
-      return sub === "mileage" ? next : reading;
+      await save({ ...op, type: "SAVE_READING" }, difference(s, next));
+      return reading;
     }
     if (route === "DELETE motorcycles") {
       await save(
@@ -540,49 +730,6 @@ export class Store {
         [put("schedule", next.id, next)],
       );
       return next;
-    }
-    if (route === "POST motorcycles logs") {
-      const b = body as CreateServiceLogRequest,
-        schedule = s.schedules.find(
-          (x) => x.id === b.scheduleId && x.motorcycleId === bike.id,
-        );
-      if (!schedule) throw missing("Schedule");
-      checkMileage(b.mileageAtService);
-      checkDate(b.dateOfService);
-      const at = editTime(schedule.updatedAt);
-      const log: ServiceLog = {
-        id: crypto.randomUUID(),
-        scheduleId: schedule.id,
-        motorcycleId: bike.id,
-        templateId: schedule.templateId,
-        templateName: schedule.templateName,
-        mileageAtService: b.mileageAtService,
-        dateOfService: b.dateOfService,
-        cost: b.cost ?? null,
-        notes: b.notes ?? null,
-        createdAt: at,
-      };
-      await save(
-        {
-          type: "CREATE_LOG",
-          targetId: log.id,
-          bikeId: bike.id,
-          occurredAt: at,
-        },
-        [
-          put("log", log.id, log),
-          put(
-            "schedule",
-            schedule.id,
-            withLastDone({ ...schedule, updatedAt: at }, [
-              ...s.serviceLogs,
-              log,
-            ]),
-          ),
-          put("bike", bike.id, odometerOf(s, bike, [], [log])),
-        ],
-      );
-      return log;
     }
     const schedule = s.schedules.find((x) => x.id === childId);
     if (sub === "schedules" && !schedule) throw missing("Schedule");

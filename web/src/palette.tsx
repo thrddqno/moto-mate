@@ -70,7 +70,7 @@ export function PaletteButton({
         },
         {
           id: "mileage",
-          name: "Update mileage",
+          name: "Update odometer",
           icon: Gauge,
           go: () => open({ kind: "mileage" }),
         },

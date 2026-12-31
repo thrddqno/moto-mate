@@ -16,11 +16,13 @@ export function HistoryTable({
   logs,
   bikes,
   empty,
+  onEdit,
 }: {
   logs: ServiceLog[];
   bikes: Motorcycle[];
   /** Shown when there is nothing to list. */
   empty?: ReactNode;
+  onEdit?: (log: ServiceLog) => void;
 }) {
   const visits = groupVisits(logs),
     hasCost = logs.some((l) => l.cost != null),
@@ -109,12 +111,23 @@ export function HistoryTable({
                       </TableCell>
                       <TableCell className="h-9 py-1">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className="min-w-0 truncate text-sm"
-                            title={log.templateName}
-                          >
-                            {log.templateName || "Removed task"}
-                          </span>
+                          {onEdit ? (
+                            <button
+                              type="button"
+                              className="min-w-0 truncate text-left text-sm underline-offset-4 hover:underline"
+                              title={"Edit " + log.templateName}
+                              onClick={() => onEdit(log)}
+                            >
+                              {log.templateName || "Removed task"}
+                            </button>
+                          ) : (
+                            <span
+                              className="min-w-0 truncate text-sm"
+                              title={log.templateName}
+                            >
+                              {log.templateName || "Removed task"}
+                            </span>
+                          )}
                           {count === 1 && (
                             <Badge
                               variant="secondary"

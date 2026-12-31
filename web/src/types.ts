@@ -172,6 +172,7 @@ export interface ServiceLog {
   cost: number | null;
   notes: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface CreateServiceLogRequest {

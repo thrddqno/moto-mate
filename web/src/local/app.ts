@@ -15,8 +15,9 @@ import { serverIds, syncOnce, waitingOps, type Send } from "./sync";
 
 let opened: Promise<Store> | undefined;
 export function phoneStore() {
-  opened ??= openPhoneDb().then((db) => {
+  opened ??= openPhoneDb().then(async (db) => {
     const store = new Store(db);
+    await store.upgrade();
     store.onChange = () => {
       void afterChange(store);
       saved = true;

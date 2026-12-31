@@ -150,6 +150,95 @@ it("lets a service from the past change neither the odometer nor a later one's d
   expect((await oilOf(bike)).nextDueMileage).toBe(3200);
   expect((await store.state()).motorcycles[0].currentMileage).toBe(1000);
 });
+const entry = (bike: Motorcycle, kind: "logs" | "readings", id: string) =>
+  `/motorcycles/${bike.id}/${kind}/${id}`;
+it("puts every due point back when a mistyped entry is corrected or deleted", async () => {
+  const bike = await addBike(),
+    due = (await oilOf(bike)).nextDueMileage,
+    body = (km: number) => ({ mileage: km, dateRead: "2026-12-29" });
+  vi.advanceTimersByTime(1000);
+  await store.handle(entry(bike, "readings", "r1"), "PUT", body(142500));
+  const log = await logOil(bike, 142500);
+  expect((await store.state()).motorcycles[0].currentMileage).toBe(142500);
+  await store.handle(entry(bike, "readings", "r1"), "PUT", body(1425));
+  await store.handle(entry(bike, "logs", log.id), "DELETE");
+  expect((await store.state()).motorcycles[0].currentMileage).toBe(1425);
+  expect((await oilOf(bike)).nextDueMileage).toBe(due);
+  // The reading the bike was added with, which its tasks count from.
+  await store.handle(entry(bike, "readings", bike.id), "PUT", body(500));
+  expect((await oilOf(bike)).nextDueMileage).toBe(2200);
+  expect((await store.outbox()).map((r) => r.op.type)).toEqual([
+    "CREATE_BIKE",
+    "SAVE_READING",
+    "SAVE_LOG",
+    "SAVE_READING",
+    "DELETE_LOG",
+    "SAVE_READING",
+  ]);
+});
+it("changes both tasks when a service is moved to another", async () => {
+  const bike = await addBike(),
+    log = await logOil(bike, 1500),
+    other = (await store.state()).schedules.find(
+      (x) => x.templateName === "Coolant Flush",
+    )!;
+  await store.handle(entry(bike, "logs", log.id), "PUT", {
+    ...log,
+    scheduleId: other.id,
+  });
+  expect((await oilOf(bike)).lastServiceMileage).toBe(1000);
+  const { schedules, serviceLogs } = await store.state();
+  expect(schedules.find((x) => x.id === other.id)!.lastServiceMileage).toBe(
+    1500,
+  );
+  expect(serviceLogs).toHaveLength(1);
+});
+it("asks when a sync changed or deleted the entry on screen", async () => {
+  const bike = await addBike(),
+    log = await logOil(bike, 1500),
+    path = entry(bike, "logs", log.id),
+    base = "?base=" + encodeURIComponent(log.updatedAt);
+  vi.advanceTimersByTime(1000);
+  await store.handle(path + base, "PUT", { ...log, notes: "Elsewhere" });
+  await expect(store.handle(path + base, "DELETE")).rejects.toThrow("changed");
+  await store.handle(path + base + "&force=true", "DELETE");
+  await expect(store.handle(path + base, "PUT", log)).rejects.toThrow(
+    "deleted",
+  );
+  await store.handle(path + base + "&force=true", "PUT", log);
+  expect((await store.state()).serviceLogs).toHaveLength(1);
+});
+it("upgrades records from before readings without changing the odometer", async () => {
+  const bike = await addBike(9000),
+    log = await logOil(bike, 9500),
+    state = await store.state(),
+    old = new Store(memoryDb());
+  await old.replaceWith({
+    ...ids,
+    ...state,
+    results: [],
+    readings: [],
+    schedules: state.schedules.map((s) => ({
+      ...s,
+      startMileage: undefined,
+      startDate: undefined,
+    })),
+  });
+  await old.upgrade();
+  await old.handle(entry(bike, "readings", "past"), "PUT", {
+    mileage: 100,
+    dateRead: "2026-01-01",
+  });
+  await old.handle(entry(bike, "logs", log.id), "DELETE");
+  await old.upgrade();
+  const after = await old.state();
+  expect(after.motorcycles[0].currentMileage).toBe(9000);
+  expect(after.readings).toHaveLength(2);
+  expect(
+    after.schedules.find((s) => s.templateName === "Coolant Flush")!
+      .startMileage,
+  ).toBe(9000);
+});
 it("refuses future dates", async () => {
   const bike = await addBike();
   await expect(
@@ -526,6 +615,42 @@ it("keeps a copy before taking the server's records, and can add it back", async
   await syncOnce(store, other.answer);
   expect((await store.state()).motorcycles[0].id).toBe(phone.bike.id);
   expect((await store.state()).serviceLogs).toHaveLength(1);
+});
+it("keeps a conflict until it is answered, while other changes sync", async () => {
+  const { bike, log } = await syncedPhone(),
+    refusing: Send = async (_u, _t, { ops }) => {
+      const s = await store.state(),
+        answer = reply({ ...s, deletedIds: [log.id] }, ops, {
+          status: "APPLIED",
+        });
+      answer.data.data.results = ops.map((o) =>
+        o.type === "SAVE_LOG" && !o.force
+          ? { id: o.id, status: "CONFLICT", message: "deleted", current: null }
+          : { id: o.id, status: "APPLIED", message: null },
+      ) as never;
+      return answer;
+    };
+  await store.handle(
+    entry(bike, "logs", log.id) + "?base=" + encodeURIComponent(log.updatedAt),
+    "PUT",
+    { ...log, notes: "Mine" },
+  );
+  await syncOnce(store, refusing);
+  await store.handle(`/motorcycles/${bike.id}`, "PUT", { name: "Renamed" });
+  await syncOnce(store, refusing);
+  const [row, ...rest] = await store.outbox();
+  expect(rest).toEqual([]);
+  expect(row.op).toMatchObject({
+    type: "SAVE_LOG",
+    conflict: { current: null },
+    body: { notes: "Mine" },
+  });
+  expect(await waitingOps(store)).toEqual([]);
+  await store.insist(row.seq);
+  const [op] = await waitingOps(store);
+  expect(op).toMatchObject({ force: true, targetId: log.id });
+  expect(op.id).not.toBe(row.op.id);
+  expect(op.conflict).toBeUndefined();
 });
 it("sends nothing to a server too old to identify itself", async () => {
   await addBike();

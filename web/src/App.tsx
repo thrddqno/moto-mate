@@ -58,11 +58,11 @@ import {
   bikeFields,
   bikeValues,
   intervalFields,
-  logFields,
   newBikeOdometer,
   readFields,
   type FieldValues,
 } from "./fields";
+import { OdometerForm, ServiceForm } from "./forms";
 import { FieldInput, SettingsFields, SettingsSection } from "./settings";
 import { Skeleton } from "./components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -102,6 +102,7 @@ import { number, date, today } from "./format";
 import type {
   Motorcycle,
   MotorcycleDetail,
+  OdometerReading,
   Schedule,
   ServiceLog,
   DashboardResponse,
@@ -115,6 +116,9 @@ type Editor = {
   bike?: string;
   schedule?: Schedule;
   item?: DashboardItem;
+  /** Edits this entry instead of adding one. */
+  log?: ServiceLog;
+  reading?: OdometerReading;
   /** From the home screen widget: ask for the bike unless it is known. */
   choose?: boolean;
   /** From the widget too: first ask whether to log a service or mileage. */
@@ -389,7 +393,7 @@ export default function App() {
     <div className="flex gap-2">
       <Button
         variant="outline"
-        aria-label="Update mileage"
+        aria-label="Update odometer"
         onClick={() =>
           open({ kind: "mileage", bike: bikeId || filter || undefined })
         }
@@ -402,7 +406,7 @@ export default function App() {
               ? number(activeBike.currentMileage) + " km"
               : "Mileage"}
         </span>
-        <span className="max-md:hidden">Update mileage</span>
+        <span className="max-md:hidden">Update odometer</span>
       </Button>
       <Button
         onClick={() =>
@@ -510,6 +514,8 @@ export default function App() {
       ))}
     </FormSelect>
   );
+  const editLog = (log: ServiceLog) =>
+    open({ kind: "log", bike: log.motorcycleId, log });
   const about = (context: string) => (dashboard.data ? context : "");
   const stats = [
     {
@@ -683,6 +689,7 @@ export default function App() {
             <>
               <PhoneHeader title="History" />
               <PhoneHistory
+                onEdit={editLog}
                 clear={clearFilters}
                 bikes={bs}
                 logs={logs}
@@ -876,7 +883,7 @@ export default function App() {
                           className="mt-2"
                           onClick={() => open({ kind: "mileage", bike: b.id })}
                         >
-                          Update mileage
+                          Update odometer
                         </Button>
                       </Panel>
                     ))}
@@ -1156,6 +1163,7 @@ export default function App() {
                     <HistoryTable
                       logs={found!}
                       bikes={bs}
+                      onEdit={editLog}
                       empty={
                         filtering ? (
                           <Empty action={clearHistory}>
@@ -1175,7 +1183,7 @@ export default function App() {
                     {history.hasNextPage && (from || to)
                       ? "The dates filter only the records loaded so far. "
                       : ""}
-                    Records can’t be edited or deleted.
+                    Choose a service to edit or delete it.
                   </p>
                   {loadMore}
                 </div>
@@ -1257,8 +1265,8 @@ export default function App() {
                 : {
                     bike: "Bike details",
                     schedule: "Maintenance schedule",
-                    log: "Log service",
-                    mileage: "Update mileage",
+                    log: editor?.log ? "Edit service" : "Log service",
+                    mileage: editor?.reading ? "Edit reading" : "Update odometer",
                   }[(editor || routeEditor)!.kind]
             }
             close={close}
@@ -1284,7 +1292,7 @@ export default function App() {
                     }
                   >
                     <Gauge />
-                    Update mileage
+                    Update odometer
                   </Button>
                 </div>
               ) : editor?.choose && !bs.some((b) => b.id === editor.bike) ? (
@@ -1299,9 +1307,27 @@ export default function App() {
                     add={add}
                   />
                 )
+              ) : editor?.kind === "mileage" ? (
+                <OdometerForm
+                  key={(editor.reading?.id ?? "") + editor.bike}
+                  bikes={bs}
+                  bikeId={editor.bike}
+                  reading={editor.reading}
+                  edit={open}
+                  close={close}
+                />
+              ) : editor?.kind === "log" ? (
+                <ServiceForm
+                  key={(editor.log?.id ?? "") + editor.bike}
+                  bikes={bs}
+                  bikeId={editor.bike}
+                  scheduleId={editor.schedule?.id ?? editor.item?.scheduleId}
+                  log={editor.log}
+                  edit={open}
+                  close={close}
+                />
               ) : (
                 <EditorForm
-                  key={editor?.choose ? editor.kind + editor.bike : undefined}
                   editor={(editor || routeEditor)!}
                   bikes={bs}
                   close={close}
@@ -1404,22 +1430,12 @@ function EditorForm({
   const qc = useQueryClient(),
     b = bikes.find((b) => b.id === editor.bike),
     s = editor.schedule;
-  const [bikeId, setBike] = useState(editor.bike || bikes[0]?.id || ""),
-    [type, setType] = useState(s?.intervalType || "MILEAGE"),
-    [correction, setCorrection] = useState<{
-      path: string;
-      method: string;
-      body: unknown;
-    } | null>(null);
+  const bikeId = editor.bike ?? "",
+    [type, setType] = useState(s?.intervalType || "MILEAGE");
   const templates = useQuery({
     queryKey: ["templates"],
     queryFn: () => all<MaintenanceTemplate>("/templates"),
     enabled: editor.kind === "schedule",
-  });
-  const schedules = useQuery({
-    queryKey: ["schedules", bikeId],
-    queryFn: () => all<Schedule>("/motorcycles/" + bikeId + "/schedules"),
-    enabled: editor.kind === "log" && !!bikeId,
   });
   const mutation = useMutation({
     mutationFn: ({
@@ -1434,12 +1450,7 @@ function EditorForm({
     onSuccess: () => {
       qc.invalidateQueries();
       toast.success(
-        {
-          bike: "Bike saved",
-          schedule: "Schedule saved",
-          log: "Service logged",
-          mileage: "Mileage updated",
-        }[editor.kind],
+        editor.kind === "bike" ? "Bike saved" : "Schedule saved",
       );
       close();
     },
@@ -1456,24 +1467,6 @@ function EditorForm({
       path = "/motorcycles" + (b ? "/" + b.id : "");
       method = b ? "PUT" : "POST";
       body = readFields(bikeForm, f);
-    }
-    if (editor.kind === "mileage") {
-      const current = bikes.find((b) => b.id === bikeId)?.currentMileage;
-      if (current != null && num("mileage") < current) {
-        setCorrection({
-          path: "/motorcycles/" + bikeId + "/mileage",
-          method: "PATCH",
-          body: { mileage: num("mileage") },
-        });
-        return;
-      }
-      path = "/motorcycles/" + bikeId + "/mileage";
-      method = "PATCH";
-      body = { mileage: num("mileage") };
-    }
-    if (editor.kind === "log") {
-      path = "/motorcycles/" + bikeId + "/logs";
-      body = { scheduleId: str("scheduleId"), ...readFields(logFields, f) };
     }
     if (editor.kind === "schedule") {
       path = "/motorcycles/" + bikeId + "/schedules" + (s ? "/" + s.id : "");
@@ -1494,36 +1487,7 @@ function EditorForm({
   );
   return (
     <>
-      <Confirm
-        open={!!correction}
-        onOpenChange={(v) => !v && setCorrection(null)}
-        title="Lower odometer reading?"
-        description="This is less than the current reading. Past services stay as they are."
-        action="Save lower reading"
-        pending={mutation.isPending}
-        error={mutation.error}
-        onConfirm={() => correction && mutation.mutate(correction)}
-      />
       <form onSubmit={submit}>
-        {["log", "mileage"].includes(editor.kind) && (
-          <Label>
-            Bike
-            <FormSelect
-              value={bikeId}
-              required
-              onChange={(e) => {
-                setBike(e.target.value);
-                setCorrection(null);
-              }}
-            >
-              {bikes.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </FormSelect>
-          </Label>
-        )}
         {editor.kind === "bike" && (
           <>
             <div className="grid grid-cols-2 gap-x-3 gap-y-4">
@@ -1536,58 +1500,6 @@ function EditorForm({
               ))}
             </div>
             {!b && <p>New bikes start with a standard maintenance schedule.</p>}
-          </>
-        )}
-        {editor.kind === "mileage" && (
-          <>
-            <FieldInput
-              field={{ ...newBikeOdometer, name: "mileage" }}
-              value={bikes.find((b) => b.id === bikeId)?.currentMileage}
-            />
-            <p>Updates the distance left on each task.</p>
-          </>
-        )}
-        {editor.kind === "log" && (
-          <>
-            {schedules.isPending ? (
-              <Loading />
-            ) : schedules.error ? (
-              <ErrorState
-                error={schedules.error}
-                retry={() => schedules.refetch()}
-              />
-            ) : (
-              <Label>
-                Scheduled task
-                <FormSelect
-                  name="scheduleId"
-                  key={bikeId}
-                  required
-                  defaultValue={s?.id || editor.item?.scheduleId}
-                >
-                  <option value="">Choose a task</option>
-                  {schedules.data?.map((s) => (
-                    <option value={s.id} key={s.id}>
-                      {s.templateName}
-                      {s.isActive ? "" : " (paused)"}
-                    </option>
-                  ))}
-                </FormSelect>
-              </Label>
-            )}
-            <div className="grid gap-4 md:grid-cols-2">
-              {logFields.map((f) => (
-                <FieldInput
-                  key={f.name}
-                  field={f}
-                  value={f.type === "date" ? today() : undefined}
-                />
-              ))}
-            </div>
-            <p>
-              Logging resets this task’s next due target. It does not change the
-              bike’s odometer.
-            </p>
           </>
         )}
         {editor.kind === "schedule" && (
@@ -1673,12 +1585,9 @@ function EditorForm({
           <Button disabled={mutation.isPending}>
             {mutation.isPending
               ? "Saving…"
-              : {
-                  bike: "Save bike",
-                  schedule: "Save schedule",
-                  log: "Log service",
-                  mileage: "Update mileage",
-                }[editor.kind]}
+              : editor.kind === "bike"
+                ? "Save bike"
+                : "Save schedule"}
           </Button>
         </footer>
       </form>

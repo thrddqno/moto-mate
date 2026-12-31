@@ -59,7 +59,7 @@ export function GarageCard({
               Log service
             </Button>
             <Button size="sm" variant="outline" onClick={() => onMileage()}>
-              Update mileage
+              Update odometer
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onEdit()}>
               Edit

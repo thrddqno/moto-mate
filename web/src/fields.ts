@@ -152,6 +152,24 @@ export const reminderFields: Field[] = [
     show: (v) => v + "%",
   },
 ];
+export const odometerFields: Field[] = [
+  {
+    name: "mileage",
+    label: "Odometer (km)",
+    type: "number",
+    required: true,
+    min: 0,
+  },
+  {
+    name: "dateRead",
+    label: "Date",
+    type: "date",
+    required: true,
+    get max() {
+      return today();
+    },
+  },
+];
 export const logFields: Field[] = [
   {
     name: "dateOfService",
