@@ -16,8 +16,9 @@ public record SyncResponse(
         UUID serverId,
         UUID checkpoint) {
 
-    public enum Status { APPLIED, SUPERSEDED, REJECTED }
+    public enum Status { APPLIED, SUPERSEDED, REJECTED, CONFLICT }
 
-    public record Result(UUID id, Status status, String message) {
+    /** @param current with CONFLICT, the entry as the server has it; null if deleted */
+    public record Result(UUID id, Status status, String message, Object current) {
     }
 }

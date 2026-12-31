@@ -206,6 +206,121 @@ class SyncIntegrationTest {
         assertTrue(JsonPath.<List<String>>read(json, "$.data.deletedIds").contains(oilSchedule));
     }
 
+    /** Every row of the conflict table, with the phone and the site each in both roles. */
+    @Test
+    void deletingAnEntryChangedElsewhereAsksFirst() throws Exception {
+        for (String kind : List.of("LOG", "READING")) {
+            String id = UUID.randomUUID().toString();
+            String opened = updatedAt(sync(entry("SAVE_" + kind, id, 1500, "")), kind, id);
+            // The other device edits it after this one opened it.
+            sync(entry("SAVE_" + kind, id, 1600, ",\"base\":\"" + opened + "\""));
+
+            String json = sync(entry("DELETE_" + kind, id, 0, ",\"base\":\"" + opened + "\""));
+            assertEquals("CONFLICT", result(json, 0));
+            assertEquals(id, JsonPath.read(json, "$.data.results[0].current.id"));
+            assertEquals(1, rowsWithId(json, kind, id));
+            site("DELETE", kind, id, opened, false, "").andExpect(status().isConflict());
+
+            String changed = updatedAt(json, kind, id);
+            if (kind.equals("LOG")) {
+                json = sync(entry("DELETE_" + kind, id, 0, ",\"force\":true,\"base\":\"" + opened + "\""));
+                assertEquals("APPLIED", result(json, 0));
+            } else {
+                site("DELETE", kind, id, changed, false, "").andExpect(status().isOk());
+            }
+            json = sync();
+            assertEquals(0, rowsWithId(json, kind, id));
+            assertTrue(JsonPath.<List<String>>read(json, "$.data.deletedIds").contains(id));
+        }
+    }
+
+    @Test
+    void aDeletedEntryComesBackOnlyWhenAskedFor() throws Exception {
+        for (String kind : List.of("LOG", "READING")) {
+            String id = UUID.randomUUID().toString();
+            String create = entry("SAVE_" + kind, id, 1500, "");
+            String base = updatedAt(sync(create), kind, id);
+            assertEquals("APPLIED", result(sync(entry("DELETE_" + kind, id, 0, ",\"base\":\"" + base + "\"")), 0));
+
+            // A repeated create, an old copy and an edit made elsewhere.
+            String json = sync(create, entry("SAVE_" + kind, id, 1500, ""), entry("SAVE_" + kind, id, 1700, ",\"base\":\"" + base + "\""));
+            assertEquals(List.of("APPLIED", "CONFLICT", "CONFLICT"), JsonPath.read(json, "$.data.results[*].status"));
+            assertEquals(0, rowsWithId(json, kind, id));
+            site("PUT", kind, id, base, false, body(kind, 1700)).andExpect(status().isConflict());
+
+            if (kind.equals("LOG")) {
+                sync(entry("SAVE_" + kind, id, 1700, ",\"force\":true"));
+            } else {
+                site("PUT", kind, id, base, true, body(kind, 1700)).andExpect(status().isOk());
+            }
+            json = sync();
+            assertEquals(1, rowsWithId(json, kind, id));
+            assertEquals(List.of(1700), bikeField(json, "currentMileage"));
+        }
+    }
+
+    @Test
+    void anEntryForARemovedBikeIsAConflictAndCanBringTheBikeBack() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String json = sync(op("DELETE_BIKE", bike, 1, "{}"), log(id, 2, 1500));
+        assertEquals("CONFLICT", result(json, 1));
+        json = sync(entry("SAVE_LOG", id, 1500, ",\"force\":true"));
+        assertEquals("APPLIED", result(json, 0));
+        assertEquals(List.of(1500), bikeField(json, "currentMileage"));
+        assertEquals(List.of(3200), schedule(json, "nextDueMileage"));
+    }
+
+    @Test
+    void correctingOrDeletingAWrongEntryPutsEveryDuePointBack() throws Exception {
+        String before = sync();
+        String wrong = UUID.randomUUID().toString(), log = UUID.randomUUID().toString();
+        String json = sync(entry("SAVE_READING", wrong, 142500, ""), entry("SAVE_LOG", log, 142500, ""));
+        assertEquals(List.of(142500), bikeField(json, "currentMileage"));
+        assertEquals(List.of(144200), schedule(json, "nextDueMileage"));
+
+        json = sync(entry("SAVE_READING", wrong, 1425, ",\"base\":\"" + updatedAt(json, "READING", wrong) + "\""),
+                entry("DELETE_LOG", log, 0, ",\"base\":\"" + updatedAt(json, "LOG", log) + "\""));
+        assertEquals(List.of(1425), bikeField(json, "currentMileage"));
+        assertEquals(schedule(before, "nextDueMileage"), schedule(json, "nextDueMileage"));
+        assertEquals(schedule(before, "lastServiceDate"), schedule(json, "lastServiceDate"));
+
+        // The reading the bike was added with, which its tasks count from. It has the bike's ID.
+        json = sync(entry("SAVE_READING", bike, 500, ",\"base\":\"" + updatedAt(json, "READING", bike) + "\""));
+        assertEquals(List.of(2200), schedule(json, "nextDueMileage"));
+    }
+
+    private String body(String kind, int km) {
+        return kind.equals("LOG")
+                ? "{\"scheduleId\":\"" + oilSchedule + "\",\"dateOfService\":\"" + java.time.LocalDate.now() + "\",\"mileageAtService\":" + km + "}"
+                : "{\"mileage\":" + km + ",\"dateRead\":\"" + java.time.LocalDate.now() + "\"}";
+    }
+
+    private String entry(String type, String id, int km, String extra) {
+        return op(type, id, 0, type.startsWith("SAVE") ? body(type.substring(5), km) : "{}")
+                .replaceFirst("\"occurredAt\":\"[^\"]+\"", "\"occurredAt\":\"" + Instant.now() + "\"" + extra);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions site(
+            String method, String kind, String id, String base, boolean force, String body) throws Exception {
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
+                        org.springframework.http.HttpMethod.valueOf(method),
+                        "/api/v1/motorcycles/" + bike + (kind.equals("LOG") ? "/logs/" : "/readings/") + id)
+                .param("base", base).param("force", "" + force).contentType(MediaType.APPLICATION_JSON).content(body);
+        return mvc.perform(request.with(csrf().asHeader()));
+    }
+
+    private String updatedAt(String json, String kind, String id) {
+        return JsonPath.<List<String>>read(json, path(kind, id) + ".updatedAt").getFirst();
+    }
+
+    private int rowsWithId(String json, String kind, String id) {
+        return JsonPath.<List<Object>>read(json, path(kind, id)).size();
+    }
+
+    private static String path(String kind, String id) {
+        return "$.data." + (kind.equals("LOG") ? "serviceLogs" : "readings") + "[?(@.id=='" + id + "')]";
+    }
+
     @Test
     void unknownChangesAndFutureDatesAreRefusedAlone() throws Exception {
         String json = sync(op("FROM_A_NEWER_APP", bike, 1, "{}"),

@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.repository;
 
+import java.util.Optional;
 import com.thrddqno.motomate.entity.ServiceLog;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -168,4 +169,7 @@ public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
             @Param("cursorId") UUID cursorId,
             Pageable pageable);
+
+    @Query(value = "SELECT * FROM moto_mate.service_logs WHERE id = :id", nativeQuery = true)
+    Optional<ServiceLog> findByIdIncludingDeleted(@Param("id") UUID id);
 }

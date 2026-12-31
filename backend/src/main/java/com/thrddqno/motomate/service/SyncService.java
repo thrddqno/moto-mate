@@ -1,5 +1,7 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.exception.ConflictException;
+import com.thrddqno.motomate.util.Change;
 import com.thrddqno.motomate.dto.request.SaveReadingRequest;
 import com.thrddqno.motomate.enums.SyncOpType;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
@@ -90,13 +92,15 @@ public class SyncService {
                     apply(op, userId);
                 }
             });
-            return new Result(op.id(), Status.APPLIED, null);
+            return new Result(op.id(), Status.APPLIED, null, null);
         } catch (SupersededException e) {
-            return new Result(op.id(), Status.SUPERSEDED, e.getMessage());
+            return new Result(op.id(), Status.SUPERSEDED, e.getMessage(), null);
+        } catch (ConflictException e) {
+            return new Result(op.id(), Status.CONFLICT, e.getMessage(), e.getCurrent());
         } catch (ResourceNotFoundException | IllegalArgumentException e) {
-            return new Result(op.id(), Status.REJECTED, e.getMessage());
+            return new Result(op.id(), Status.REJECTED, e.getMessage(), null);
         } catch (DataIntegrityViolationException | JacksonException e) {
-            return new Result(op.id(), Status.REJECTED, "Contains a value the server cannot store");
+            return new Result(op.id(), Status.REJECTED, "Contains a value the server cannot store", null);
         } finally {
             // The session spans the whole request; without this a rolled-back edit would be flushed by the next one.
             entityManager.clear();
@@ -126,10 +130,12 @@ public class SyncService {
             case UPDATE_SCHEDULE -> scheduleService.updateSchedule(
                     target(op), body(op, UpdateScheduleRequest.class), userId, at);
             case DELETE_SCHEDULE -> scheduleService.deleteSchedule(target(op), userId, at);
-            case CREATE_LOG -> serviceLogService.createServiceLog(
-                    bike(op), body(op, CreateServiceLogRequest.class), userId, target(op), at);
-            case SAVE_READING -> odometerService.createReading(
-                    bike(op), body(op, SaveReadingRequest.class), userId, target(op), at);
+            case CREATE_LOG, SAVE_LOG -> serviceLogService.saveServiceLog(
+                    bike(op), body(op, CreateServiceLogRequest.class), userId, change(op, at));
+            case DELETE_LOG -> serviceLogService.deleteServiceLog(bike(op), userId, change(op, at));
+            case SAVE_READING -> odometerService.saveReading(
+                    bike(op), body(op, SaveReadingRequest.class), userId, change(op, at));
+            case DELETE_READING -> odometerService.deleteReading(bike(op), userId, change(op, at));
             case UPDATE_NOTIFICATION_SETTINGS -> userService.updateNotificationSettings(
                     userId, body(op, UpdateNotificationSettingsRequest.class), at);
         }
@@ -141,6 +147,10 @@ public class SyncService {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("The server is too old for this change. Update it, then send it again.");
         }
+    }
+
+    private Change change(SyncRequest.Op op, Instant at) {
+        return new Change(target(op), at, op.base(), Boolean.TRUE.equals(op.force()));
     }
 
     private UUID target(SyncRequest.Op op) {

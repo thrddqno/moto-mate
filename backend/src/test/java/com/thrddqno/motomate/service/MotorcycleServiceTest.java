@@ -154,8 +154,8 @@ class MotorcycleServiceTest {
 
         motorcycleService.updateMileage(motorcycle.getId(), 6000, user.getId());
 
-        verify(odometerService).createReading(eq(motorcycle.getId()),
-                argThat(r -> r.mileage() == 6000 && r.dateRead().equals(LocalDate.now())), eq(user.getId()), any(), any());
+        verify(odometerService).saveReading(eq(motorcycle.getId()),
+                argThat(r -> r.mileage() == 6000 && r.dateRead().equals(LocalDate.now())), eq(user.getId()), any());
         verify(motorcycleRepository, never()).save(any());
     }
 

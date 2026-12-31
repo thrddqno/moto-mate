@@ -29,6 +29,7 @@ public record SyncRequest(
      * @param bikeId      the owning bike, when creating a schedule, reading or log
      * @param body        the same body the matching REST endpoint takes
      * @param scheduleIds template ID to schedule ID, for the schedules a new bike starts with
+     * @param base        for history entries, see Change; so is force
      */
     public record Op(
             @NotNull UUID id,
@@ -37,7 +38,9 @@ public record SyncRequest(
             UUID bikeId,
             @NotNull Instant occurredAt,
             Map<String, Object> body,
-            Map<UUID, UUID> scheduleIds) {
+            Map<UUID, UUID> scheduleIds,
+            Instant base,
+            Boolean force) {
     }
 
     public record Records(

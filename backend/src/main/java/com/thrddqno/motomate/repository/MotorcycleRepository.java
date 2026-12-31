@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.repository;
 
+import java.util.Optional;
 import com.thrddqno.motomate.entity.Motorcycle;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,4 +33,7 @@ public interface MotorcycleRepository extends JpaRepository<Motorcycle, UUID> {
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
             @Param("cursorId") UUID cursorId,
             Pageable pageable);
+
+    @Query(value = "SELECT * FROM moto_mate.motorcycles WHERE id = :id", nativeQuery = true)
+    Optional<Motorcycle> findByIdIncludingDeleted(@Param("id") UUID id);
 }

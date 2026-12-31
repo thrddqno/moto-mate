@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.util.Change;
 import com.thrddqno.motomate.util.MaintenanceRules;
 import com.thrddqno.motomate.dto.request.CreateServiceLogRequest;
 import com.thrddqno.motomate.dto.response.CursorPageResponse;
@@ -34,6 +35,7 @@ public class ServiceLogService {
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MotorcycleRepository motorcycleRepository;
     private final RecalculationService recalculate;
+    private final OwnedBikes bikes;
 
     public List<ServiceLogResponse> getServiceLogsByMotorcycleId(UUID motorcycleId, UUID userId) {
         motorcycleRepository.findById(motorcycleId)
@@ -106,45 +108,77 @@ public class ServiceLogService {
 
     @Transactional
     public ServiceLogResponse createServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId) {
-        return createServiceLog(motorcycleId, request, userId, UUID.randomUUID(), Instant.now());
+        return saveServiceLog(motorcycleId, request, userId, Change.create(UUID.randomUUID(), Instant.now()));
     }
 
+    /** Creates or replaces the entry with this ID. */
     @Transactional
-    public ServiceLogResponse createServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId, UUID id, Instant at) {
-        Motorcycle motorcycle = motorcycleRepository.findById(motorcycleId)
-                .filter(m -> m.getUser().getId().equals(userId))
-                .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
-
+    public ServiceLogResponse saveServiceLog(UUID motorcycleId, CreateServiceLogRequest request, UUID userId, Change change) {
+        Motorcycle motorcycle = bikes.forEntry(motorcycleId, userId, change);
         MaintenanceRules.requireNotFuture(request.getDateOfService());
 
         // A service done before the phone learned that its task was removed still belongs in the history.
         MaintenanceSchedule schedule = scheduleRepository.findByIdIncludingDeleted(request.getScheduleId())
                 .filter(s -> s.getMotorcycle().getId().equals(motorcycleId))
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
-
-        ServiceLog serviceLog = ServiceLog.builder()
-                .id(id)
-                .createdAt(at)
-                .schedule(schedule)
-                .motorcycle(motorcycle)
-                .template(schedule.getTemplate())
-                .mileageAtService(request.getMileageAtService())
-                .dateOfService(request.getDateOfService())
-                .cost(request.getCost())
-                .notes(request.getNotes())
-                .build();
-
-        ServiceLog saved = serviceLogRepository.save(serviceLog);
-
-        recalculate.lastDone(schedule);
-        if (schedule.getUpdatedAt().isBefore(at)) {
-            schedule.setUpdatedAt(at);
+        ServiceLog log = existing(motorcycleId, change.id());
+        MaintenanceSchedule previous = log == null ? schedule : log.getSchedule();
+        if (log == null) {
+            log = ServiceLog.builder().id(change.id()).createdAt(change.at()).motorcycle(motorcycle).build();
+        } else {
+            change.requireSaveAllowed(log.getUpdatedAt(), log.getDeletedAt());
         }
-        scheduleRepository.save(schedule);
+        log.setSchedule(schedule);
+        log.setTemplate(schedule.getTemplate());
+        log.setMileageAtService(request.getMileageAtService());
+        log.setDateOfService(request.getDateOfService());
+        log.setCost(request.getCost());
+        log.setNotes(request.getNotes());
+        log.setUpdatedAt(change.at());
+        log.setDeletedAt(null);
+        ServiceLog saved = serviceLogRepository.save(log);
+
+        recalculate(motorcycle, change.at(), previous, schedule);
+        return toResponse(saved);
+    }
+
+    @Transactional
+    public void deleteServiceLog(UUID motorcycleId, UUID userId, Change change) {
+        Motorcycle motorcycle = bikes.get(motorcycleId, userId);
+        ServiceLog log = existing(motorcycleId, change.id());
+        if (log == null) {
+            throw new ResourceNotFoundException("Service log not found");
+        }
+        if (log.getDeletedAt() != null) {
+            return;
+        }
+        change.requireDeleteAllowed(log.getUpdatedAt(), toResponse(log));
+        log.setDeletedAt(change.at());
+        log.setUpdatedAt(change.at());
+        serviceLogRepository.save(log);
+        recalculate(motorcycle, change.at(), log.getSchedule());
+    }
+
+    private ServiceLog existing(UUID motorcycleId, UUID id) {
+        ServiceLog log = serviceLogRepository.findByIdIncludingDeleted(id).orElse(null);
+        if (log != null && !log.getMotorcycle().getId().equals(motorcycleId)) {
+            throw new ResourceNotFoundException("Service log not found");
+        }
+        return log;
+    }
+
+    private void recalculate(Motorcycle motorcycle, Instant at, MaintenanceSchedule... schedules) {
+        for (MaintenanceSchedule s : schedules) {
+            // By ID, because the task may be removed, and then the log's own reference cannot be read.
+            MaintenanceSchedule schedule = scheduleRepository.findByIdIncludingDeleted(s.getId()).orElseThrow();
+            recalculate.lastDone(schedule);
+            if (schedule.getUpdatedAt().isBefore(at)) {
+                schedule.setUpdatedAt(at);
+            }
+            scheduleRepository.save(schedule);
+        }
         recalculate.odometer(motorcycle);
         motorcycleRepository.save(motorcycle);
-
-        return toResponse(saved);
     }
 
     private ServiceLogResponse toResponse(ServiceLog serviceLog) {
@@ -159,6 +193,7 @@ public class ServiceLogService {
                 .cost(serviceLog.getCost())
                 .notes(serviceLog.getNotes())
                 .createdAt(serviceLog.getCreatedAt())
+                .updatedAt(serviceLog.getUpdatedAt())
                 .build();
     }
 

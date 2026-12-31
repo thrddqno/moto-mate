@@ -53,6 +53,10 @@ public class ServiceLog {
     @Builder.Default
     private Instant createdAt = Instant.now();
 
+    @Column(name = "updated_at")
+    @Builder.Default
+    private Instant updatedAt = Instant.now();
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 }

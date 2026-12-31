@@ -28,4 +28,5 @@ public class ServiceLogResponse {
     private BigDecimal cost;
     private String notes;
     private Instant createdAt;
+    private Instant updatedAt;
 }

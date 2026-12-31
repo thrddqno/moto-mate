@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.util.Change;
 import com.thrddqno.motomate.dto.request.SaveReadingRequest;
 import com.thrddqno.motomate.entity.OdometerReading;
 import com.thrddqno.motomate.repository.OdometerReadingRepository;
@@ -284,8 +285,9 @@ public class MotorcycleService {
 
     @Transactional
     public MotorcycleResponse updateMileage(UUID motorcycleId, Integer mileage, UUID userId, Instant at) {
-        odometerService.createReading(motorcycleId,
-                new SaveReadingRequest(mileage, LocalDate.ofInstant(at, ZoneId.systemDefault())), userId, UUID.randomUUID(), at);
+        odometerService.saveReading(motorcycleId,
+                new SaveReadingRequest(mileage, LocalDate.ofInstant(at, ZoneId.systemDefault())), userId,
+                Change.create(UUID.randomUUID(), at));
         return getMotorcycleById(motorcycleId, userId);
     }
 

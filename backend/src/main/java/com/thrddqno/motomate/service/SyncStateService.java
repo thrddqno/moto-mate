@@ -83,19 +83,25 @@ public class SyncStateService {
         }
         for (var l : each(r.serviceLogs())) {
             jdbc.update("""
-                    INSERT INTO moto_mate.service_logs (id, schedule_id, motorcycle_id, template_id, mileage_at_service,
-                        date_of_service, cost, notes, created_at)
-                    SELECT ?, s.id, s.motorcycle_id, s.template_id, ?, ?, ?, ?, ? FROM moto_mate.maintenance_schedules s
+                    INSERT INTO moto_mate.service_logs AS t (id, schedule_id, motorcycle_id, template_id, mileage_at_service,
+                        date_of_service, cost, notes, created_at, updated_at)
+                    SELECT ?, s.id, s.motorcycle_id, s.template_id, ?, ?, ?, ?, ?, ? FROM moto_mate.maintenance_schedules s
                         JOIN moto_mate.motorcycles m ON m.id = s.motorcycle_id WHERE s.id = ? AND m.user_id = ?
-                    ON CONFLICT (id) DO NOTHING
+                    ON CONFLICT (id) DO UPDATE SET schedule_id = excluded.schedule_id, template_id = excluded.template_id,
+                        mileage_at_service = excluded.mileage_at_service, date_of_service = excluded.date_of_service,
+                        cost = excluded.cost, notes = excluded.notes, updated_at = excluded.updated_at
+                    WHERE t.motorcycle_id = excluded.motorcycle_id AND t.deleted_at IS NULL AND t.updated_at < excluded.updated_at
                     """, l.getId(), l.getMileageAtService(), l.getDateOfService(), l.getCost(), l.getNotes(), at(l.getCreatedAt()),
-                    l.getScheduleId(), userId);
+                    // Null from a copy saved before services could be edited.
+                    at(l.getUpdatedAt() == null ? l.getCreatedAt() : l.getUpdatedAt()), l.getScheduleId(), userId);
         }
         for (var o : each(r.readings())) {
             jdbc.update("""
-                    INSERT INTO moto_mate.odometer_readings (id, motorcycle_id, mileage, date_read, source, created_at, updated_at)
+                    INSERT INTO moto_mate.odometer_readings AS t (id, motorcycle_id, mileage, date_read, source, created_at, updated_at)
                     SELECT ?, m.id, ?, ?, ?, ?, ? FROM moto_mate.motorcycles m WHERE m.id = ? AND m.user_id = ?
-                    ON CONFLICT (id) DO NOTHING
+                    ON CONFLICT (id) DO UPDATE SET mileage = excluded.mileage, date_read = excluded.date_read,
+                        source = excluded.source, updated_at = excluded.updated_at
+                    WHERE t.motorcycle_id = excluded.motorcycle_id AND t.deleted_at IS NULL AND t.updated_at < excluded.updated_at
                     """, o.id(), o.mileage(), o.dateRead(), o.source().name(), at(o.createdAt()), at(o.updatedAt()),
                     o.motorcycleId(), userId);
         }
