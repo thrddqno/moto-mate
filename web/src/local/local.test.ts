@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   CursorPageResponse,
   DashboardResponse,
+  History,
   Motorcycle,
   MotorcycleDetail,
   Schedule,
@@ -749,4 +750,15 @@ it("bundles exactly the templates the server is seeded with", () => {
   }));
   expect(rows).toHaveLength(18);
   expect(systemTemplates).toEqual(rows);
+});
+it("keeps the history of a removed bike, here and from the server", async () => {
+  const bike = await addBike();
+  const log = await logOil(bike, 1200);
+  await store.handle("/motorcycles/" + bike.id, "DELETE");
+  const history = await get<History>("/history");
+  expect(history.removedBikes.map((b) => b.id)).toEqual([bike.id]);
+  expect(history.serviceLogs.map((l) => l.id)).toEqual([log.id]);
+  expect(history.readings).toHaveLength(1);
+  // It no longer counts as one of the phone's bikes.
+  expect((await store.state()).motorcycles).toEqual([]);
 });

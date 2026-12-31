@@ -175,6 +175,13 @@ export interface ServiceLog {
   updatedAt: string;
 }
 
+/** Every entry of every bike, also of removed ones. */
+export interface History {
+  removedBikes: Motorcycle[];
+  serviceLogs: ServiceLog[];
+  readings: OdometerReading[];
+}
+
 export interface CreateServiceLogRequest {
   scheduleId: string;
   dateOfService: string;

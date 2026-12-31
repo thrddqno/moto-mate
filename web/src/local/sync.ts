@@ -14,6 +14,8 @@ export type SyncBody = {
   /** From the last sync. The server refuses, before changing anything, when they are not its own. */
   serverId?: string;
   checkpoint?: string;
+  /** Asks for the history of removed bikes too. */
+  history?: true;
   restore?: Pick<
     State,
     "motorcycles" | "schedules" | "serviceLogs" | "readings"
@@ -48,7 +50,10 @@ export const waitingOps = async (store: Store) =>
 /** Sends one request, and returns only an answer that is certainly from the server. */
 async function ask(store: Store, send: Send, body: SyncBody) {
   const { url, token } = await store.meta();
-  const { status, data } = await send(url, token, body).catch((cause) => {
+  const { status, data } = await send(url, token, {
+    ...body,
+    history: true,
+  }).catch((cause) => {
     throw new Error(
       "Could not reach the server. Check the address, and that it is on and on the same network.",
       { cause },

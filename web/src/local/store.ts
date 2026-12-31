@@ -5,6 +5,7 @@ import type {
   CreateScheduleRequest,
   CreateServiceLogRequest,
   CursorPageResponse,
+  History,
   DashboardResponse,
   MaintenanceTemplate,
   Motorcycle,
@@ -72,13 +73,16 @@ export type Snapshot = {
   deletedIds: string[];
   serverId: string;
   checkpoint: string;
+  /** History of removed bikes. */
+  removed?: History;
 };
 export type State = Omit<
   Snapshot,
-  "results" | "deletedIds" | "serverId" | "checkpoint"
->;
+  "results" | "deletedIds" | "serverId" | "checkpoint" | "removed"
+> & { removed: History };
 export type OutboxRow = { seq: number; op: Op; error: string | null };
-type Kind = "bike" | "schedule" | "log" | "reading" | "template" | "profile";
+type Kind =
+  "bike" | "schedule" | "log" | "reading" | "template" | "profile" | "removed";
 
 const defaultProfile: UserProfile = {
   email: "",
@@ -88,6 +92,7 @@ const defaultProfile: UserProfile = {
   reminderThresholdDays: 7,
   reminderThresholdPercent: 10,
 };
+const nothing: History = { removedBikes: [], serviceLogs: [], readings: [] };
 const put = (kind: Kind, id: string, data: unknown): Statement => ({
   statement: "INSERT OR REPLACE INTO records (kind, id, data) VALUES (?, ?, ?)",
   values: [kind, id, JSON.stringify(data)],
@@ -198,7 +203,9 @@ const metaStatements = (values: Record<string, string>): Statement[] =>
     statement: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
     values: [key, value],
   }));
-const replaceRecords = (s: State): Statement[] => [
+const replaceRecords = (
+  s: Omit<State, "removed"> & Pick<Snapshot, "removed">,
+): Statement[] => [
   { statement: "DELETE FROM records", values: [] },
   ...s.motorcycles.map((x) => put("bike", x.id, x)),
   ...s.schedules.map((x) => put("schedule", x.id, x)),
@@ -206,6 +213,7 @@ const replaceRecords = (s: State): Statement[] => [
   ...s.readings.map((x) => put("reading", x.id, x)),
   ...s.templates.map((x) => put("template", x.id, x)),
   put("profile", "me", s.profile),
+  put("removed", "all", s.removed ?? nothing),
 ];
 export type SavedCopy = { at: string; state: State };
 
@@ -319,6 +327,7 @@ export class Store {
       readings: of<OdometerReading>("reading").sort(newestFirst),
       templates: templates.length ? templates : systemTemplates,
       profile: of<UserProfile>("profile")[0] ?? defaultProfile,
+      removed: of<History>("removed")[0] ?? nothing,
     };
   }
   async outbox(): Promise<OutboxRow[]> {
@@ -495,6 +504,12 @@ export class Store {
     if (root === "users") return s.profile;
     if (root === "templates") return page(s.templates, query);
     if (root === "dashboard") return dashboard(s);
+    if (root === "history")
+      return {
+        removedBikes: s.removed.removedBikes,
+        serviceLogs: [...s.serviceLogs, ...s.removed.serviceLogs],
+        readings: [...s.readings, ...s.removed.readings],
+      } satisfies History;
     if (root === "service-logs") {
       const bike = query.get("motorcycleId"),
         task = query.get("templateName")?.trim().toLowerCase();
@@ -689,6 +704,7 @@ export class Store {
       return reading;
     }
     if (route === "DELETE motorcycles") {
+      const own = (x: { motorcycleId: string }) => x.motorcycleId === bike.id;
       await save(
         {
           type: "DELETE_BIKE",
@@ -697,15 +713,17 @@ export class Store {
         },
         [
           drop("bike", bike.id),
-          ...s.schedules
-            .filter((x) => x.motorcycleId === bike.id)
-            .map((x) => drop("schedule", x.id)),
-          ...s.serviceLogs
-            .filter((x) => x.motorcycleId === bike.id)
-            .map((x) => drop("log", x.id)),
-          ...s.readings
-            .filter((x) => x.motorcycleId === bike.id)
-            .map((x) => drop("reading", x.id)),
+          ...s.schedules.filter(own).map((x) => drop("schedule", x.id)),
+          ...s.serviceLogs.filter(own).map((x) => drop("log", x.id)),
+          ...s.readings.filter(own).map((x) => drop("reading", x.id)),
+          put("removed", "all", {
+            removedBikes: [bike, ...s.removed.removedBikes],
+            serviceLogs: [
+              ...s.serviceLogs.filter(own),
+              ...s.removed.serviceLogs,
+            ],
+            readings: [...s.readings.filter(own), ...s.removed.readings],
+          } satisfies History),
         ],
       );
       return null;
