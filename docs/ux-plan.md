@@ -847,9 +847,11 @@ Three releases, so the repairs don't wait for a migration.
 
 **1a, repairs, no migration**
 
+Built on 31 December 2026, not yet deployed. B1 turned out to start on the server: any read deleted the token cookie, so a fresh token alone could still fail. Moving to a new phone no longer copies the app's records. Sync the old phone first, then connect the new one.
+
 | Change | Files |
 | --- | --- |
-| Get a fresh CSRF token for each write (B1) | `web/src/api.ts` |
+| Stop the server deleting the CSRF cookie on every request, and get a token for each write (B1) | `SecurityConfig`, `web/src/api.ts` |
 | Return the bike's name (B2) | `MotorcycleDetailResponse`, `MotorcycleService` |
 | Correct the remove-bike wording (B5): say that its history is hidden too | `App.tsx` |
 | Latest service by date (B6) | `display.ts`, `GarageCard.tsx`, `phone.tsx` |
