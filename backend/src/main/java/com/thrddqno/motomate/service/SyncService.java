@@ -1,5 +1,7 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.dto.request.SaveReadingRequest;
+import com.thrddqno.motomate.enums.SyncOpType;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
 import com.thrddqno.motomate.dto.request.CreateScheduleRequest;
 import com.thrddqno.motomate.dto.request.CreateServiceLogRequest;
@@ -41,6 +43,9 @@ public class SyncService {
     private final ServiceLogService serviceLogService;
     private final TemplateService templateService;
     private final UserService userService;
+    private final OdometerService odometerService;
+    private final SyncStateService state;
+    private final RecalculationService recalculate;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final EntityManager entityManager;
@@ -48,6 +53,11 @@ public class SyncService {
     private final ObjectMapper objectMapper;
 
     public SyncResponse sync(UUID userId, SyncRequest request) {
+        state.requireMatch(request);
+        if (request.restore() != null) {
+            state.restore(userId, request.restore());
+            recalculate.everything(userId);
+        }
         List<Result> results = request.ops().stream().map(op -> replay(op, userId)).toList();
 
         List<MotorcycleResponse> motorcycles = motorcycleService.getMotorcyclesByUserId(userId);
@@ -60,8 +70,14 @@ public class SyncService {
                 motorcycles.stream()
                         .flatMap(m -> serviceLogService.getServiceLogsByMotorcycleId(m.getId(), userId).stream())
                         .toList(),
+                motorcycles.stream()
+                        .flatMap(m -> odometerService.getReadings(m.getId(), userId).stream())
+                        .toList(),
                 templateService.getTemplates(userId, null),
-                userService.getUserProfile(userId));
+                userService.getUserProfile(userId),
+                state.deletedIds(userId),
+                state.serverId(),
+                state.newCheckpoint());
     }
 
     private Result replay(SyncRequest.Op op, UUID userId) {
@@ -91,7 +107,7 @@ public class SyncService {
         Instant now = Instant.now();
         Instant at = op.occurredAt().isAfter(now) ? now : op.occurredAt();
 
-        switch (op.type()) {
+        switch (type(op)) {
             case CREATE_BIKE -> motorcycleService.createMotorcycle(
                     body(op, CreateMotorcycleRequest.class), userId, target(op),
                     op.scheduleIds() == null ? Map.of() : op.scheduleIds(), at);
@@ -112,8 +128,18 @@ public class SyncService {
             case DELETE_SCHEDULE -> scheduleService.deleteSchedule(target(op), userId, at);
             case CREATE_LOG -> serviceLogService.createServiceLog(
                     bike(op), body(op, CreateServiceLogRequest.class), userId, target(op), at);
+            case SAVE_READING -> odometerService.createReading(
+                    bike(op), body(op, SaveReadingRequest.class), userId, target(op), at);
             case UPDATE_NOTIFICATION_SETTINGS -> userService.updateNotificationSettings(
                     userId, body(op, UpdateNotificationSettingsRequest.class), at);
+        }
+    }
+
+    private SyncOpType type(SyncRequest.Op op) {
+        try {
+            return SyncOpType.valueOf(op.type());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("The server is too old for this change. Update it, then send it again.");
         }
     }
 

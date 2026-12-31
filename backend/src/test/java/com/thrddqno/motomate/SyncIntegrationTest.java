@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -163,12 +164,113 @@ class SyncIntegrationTest {
     @Test
     void olderEditDoesNotOverwriteNewerOne() throws Exception {
         String json = sync(
-                op("UPDATE_MILEAGE", bike, 60, "{\"mileage\":5200}"),
-                op("UPDATE_MILEAGE", bike, 30, "{\"mileage\":5000}"));
+                op("UPDATE_BIKE", bike, 60, "{\"name\":\"Newer\"}"),
+                op("UPDATE_BIKE", bike, 30, "{\"name\":\"Older\"}"));
 
         assertEquals("APPLIED", result(json, 0));
         assertEquals("SUPERSEDED", result(json, 1));
-        assertEquals(List.of(5200), JsonPath.read(json, "$.data.motorcycles[?(@.id=='" + bike + "')].currentMileage"));
+        assertEquals(List.of("Newer"), bikeField(json, "name"));
+    }
+
+    @Test
+    void readingsFromTwoDevicesAreBothKeptAndDoNotCompeteWithDetails() throws Exception {
+        String json = sync(
+                op("UPDATE_BIKE", bike, 90, "{\"name\":\"Renamed on the PC\"}"),
+                op("UPDATE_MILEAGE", bike, 60, "{\"mileage\":5200}"),
+                op("UPDATE_MILEAGE", bike, 30, "{\"mileage\":5000}"),
+                op("SAVE_READING", UUID.randomUUID().toString(), 95, "{\"mileage\":4000,\"dateRead\":\"2026-01-05\"}"));
+
+        for (int i = 0; i < 4; i++) assertEquals("APPLIED", result(json, i));
+        assertEquals(List.of("Renamed on the PC"), bikeField(json, "name"));
+        assertEquals(List.of(5200), bikeField(json, "currentMileage"));
+        assertEquals(4, ((List<?>) JsonPath.read(json, "$.data.readings[?(@.motorcycleId=='" + bike + "')]")).size());
+    }
+
+    @Test
+    void pastServiceMovesNeitherTheOdometerNorTheNextDue() throws Exception {
+        String json = sync(log(UUID.randomUUID().toString(), 1, 1500), log(UUID.randomUUID().toString(), 2, 600)
+                .replace("\"dateOfService\":\"2026-01-11\"", "\"dateOfService\":\"2025-06-01\""));
+
+        assertEquals(List.of(1500), bikeField(json, "currentMileage"));
+        assertEquals(List.of(3200), schedule(json, "nextDueMileage"));
+    }
+
+    @Test
+    void serviceForARemovedTaskIsKeptAndTheTaskStaysRemoved() throws Exception {
+        String log = UUID.randomUUID().toString();
+        String json = sync(op("DELETE_SCHEDULE", oilSchedule, 1, "{}"), log(log, 2, 1500));
+
+        assertEquals("APPLIED", result(json, 1));
+        assertEquals(List.of(), schedule(json, "id"));
+        assertEquals(1, ((List<?>) JsonPath.read(json, "$.data.serviceLogs[?(@.id=='" + log + "')]")).size());
+        assertTrue(JsonPath.<List<String>>read(json, "$.data.deletedIds").contains(oilSchedule));
+    }
+
+    @Test
+    void unknownChangesAndFutureDatesAreRefusedAlone() throws Exception {
+        String json = sync(op("FROM_A_NEWER_APP", bike, 1, "{}"),
+                op("SAVE_READING", UUID.randomUUID().toString(), 1, "{\"mileage\":1,\"dateRead\":\"2999-01-01\"}"),
+                log(UUID.randomUUID().toString(), 1, 1500).replace("2026-01-11", "2999-01-01"),
+                op("UPDATE_BIKE", bike, 1, "{\"name\":\"Kept\"}"));
+
+        for (int i = 0; i < 3; i++) assertEquals("REJECTED", result(json, i));
+        assertEquals(List.of("Kept"), bikeField(json, "name"));
+    }
+
+    @Test
+    void refusesAPhoneFromAnotherServerOrANewerCopyBeforeApplyingAnything() throws Exception {
+        String before = sync();
+        String server = JsonPath.read(before, "$.data.serverId"), checkpoint = JsonPath.read(before, "$.data.checkpoint");
+        String rename = op("UPDATE_BIKE", bike, 1, "{\"name\":\"Must not apply\"}");
+
+        for (String ids : List.of(ids(UUID.randomUUID().toString(), checkpoint), ids(server, UUID.randomUUID().toString()))) {
+            send("{\"ops\":[" + rename + "]," + ids + "}").andExpect(status().isConflict());
+        }
+        // Older checkpoints stay valid: the newest answer may never have reached the phone.
+        sync();
+        String after = send("{\"ops\":[]," + ids(server, checkpoint) + "}").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(List.of("Click"), bikeField(after, "name"));
+        assertEquals(server, JsonPath.read(after, "$.data.serverId"));
+    }
+
+    @Test
+    void restoreAddsWhatIsMissingOnceAndNeverRevivesDeletedRecords() throws Exception {
+        String log = UUID.randomUUID().toString(), kept = UUID.randomUUID().toString();
+        String phone = sync(log(log, 1, 1500), log(kept, 2, 1600));
+        String records = "{\"motorcycles\":" + rows(phone, "motorcycles") + ",\"schedules\":" + rows(phone, "schedules")
+                + ",\"serviceLogs\":" + rows(phone, "serviceLogs") + ",\"readings\":" + rows(phone, "readings") + "}";
+        // As an older copy would be: no bike, tasks, services or readings.
+        for (String table : List.of("service_logs", "odometer_readings", "maintenance_schedules")) {
+            jdbc.update("DELETE FROM moto_mate." + table + " WHERE motorcycle_id = ?::uuid", bike);
+        }
+        jdbc.update("DELETE FROM moto_mate.motorcycles WHERE id = ?::uuid", bike);
+        assertEquals(List.of(), bikeField(sync(), "id"));
+
+        for (int i = 0; i < 2; i++) {
+            String json = send("{\"ops\":[],\"restore\":" + records + "}").andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            for (String kind : List.of("motorcycles", "schedules", "serviceLogs", "readings")) {
+                assertEquals(rows(phone, kind), rows(json, kind), kind);
+            }
+        }
+        sync(op("DELETE_BIKE", bike, 60 * 24 * 30, "{}"));
+        send("{\"ops\":[],\"restore\":" + records + "}").andExpect(status().isOk());
+        assertEquals(List.of(), bikeField(sync(), "id"));
+    }
+
+    private static String ids(String server, String checkpoint) {
+        return "\"serverId\":\"" + server + "\",\"checkpoint\":\"" + checkpoint + "\"";
+    }
+
+    private String rows(String json, String kind) throws Exception {
+        List<Map<String, Object>> rows = JsonPath.read(json, "$.data." + kind + "[?(@." + (kind.equals("motorcycles") ? "id" : "motorcycleId")
+                + "=='" + bike + "')]");
+        return new ObjectMapper().writeValueAsString(rows.stream().sorted(java.util.Comparator.comparing(r -> (String) r.get("id"))).toList());
+    }
+
+    private List<Object> bikeField(String json, String field) {
+        return JsonPath.read(json, "$.data.motorcycles[?(@.id=='" + bike + "')]." + field);
     }
 
     @Test
@@ -233,10 +335,13 @@ class SyncIntegrationTest {
                 + "\",\"bikeId\":\"" + bike + "\",\"occurredAt\":\"" + T0.plusSeconds(minutes * 60L) + "\",\"body\":" + body + "}";
     }
 
-    private String sync(String... ops) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions send(String body) throws Exception {
         return mvc.perform(post("/api/v1/sync").header("Authorization", "Bearer " + TOKEN)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"ops\":[" + String.join(",", ops) + "]}"))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private String sync(String... ops) throws Exception {
+        return send("{\"ops\":[" + String.join(",", ops) + "]}")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 

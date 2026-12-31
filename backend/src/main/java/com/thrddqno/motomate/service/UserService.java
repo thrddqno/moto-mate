@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.service;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import com.thrddqno.motomate.dto.request.SyncProfileRequest;
 import com.thrddqno.motomate.dto.request.UpdateNotificationSettingsRequest;
 import com.thrddqno.motomate.dto.response.UserProfileResponse;
@@ -19,6 +20,7 @@ import java.util.UUID;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final JdbcTemplate jdbc;
 
     public UserProfileResponse getUserProfile(UUID userId) {
         User user = userRepository.findById(userId)
@@ -79,7 +81,7 @@ public class UserService {
     }
 
     private UserProfileResponse toResponse(User user) {
-        return UserProfileResponse.builder()
+        UserProfileResponse response = UserProfileResponse.builder()
                 .email(user.getEmail())
                 .displayName(user.getDisplayName())
                 .unitPreference(user.getUnitPreference())
@@ -87,5 +89,10 @@ public class UserService {
                 .reminderThresholdDays(user.getReminderThresholdDays())
                 .reminderThresholdPercent(user.getReminderThresholdPercent())
                 .build();
+        jdbc.query("SELECT finished_at, size_bytes FROM moto_mate.backup_runs ORDER BY finished_at DESC LIMIT 1", row -> {
+            response.setLastBackupAt(row.getTimestamp("finished_at").toInstant());
+            response.setLastBackupBytes(row.getLong("size_bytes"));
+        });
+        return response;
     }
 }

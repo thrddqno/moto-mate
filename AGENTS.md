@@ -8,7 +8,7 @@
 
 ## Repo Shape
 
-- `backend/` is the real app today: Spring Boot API, Flyway migrations, Firebase auth, reminder scheduler, and unit tests all live here.
+- `backend/` is the real app today: Spring Boot API, Flyway migrations, Firebase auth, and unit tests all live here.
 - Backend Java package names are under `com.thrddqno.motomate`, not `com.motomate` from stale planning docs.
 - `web/` is the React frontend. The same code ships as the Android app: `vite build --mode app` makes `request()` in `src/api.ts` answer from on-device SQLite (`src/local/`) instead of the API.
 - `web/android/` is the Capacitor project. `SyncWorker` sends waiting changes while the app is closed.
@@ -53,7 +53,9 @@
 
 - `IntervalType.BOTH` means mileage and date are both tracked; due status is whichever threshold is reached first.
 - Logging service updates `lastServiceMileage`, `lastServiceDate`, and recalculates next due values from the logged event.
-- Reminder scheduling is already implemented as a daily `8 AM` cron in `ReminderScheduler`.
+- Reminders come from the phone (`src/local/reminders.ts`). The server's old daily job reached nobody and was removed.
+- Due status, the current odometer and last done are defined once per side, in `MaintenanceRules`/`RecalculationService` and `src/local/rules.ts`. Both run `backend/src/test/resources/rules-cases.json`.
+- The phone refuses a server that lacks its records (`SyncStateService`, `src/local/sync.ts`). Never weaken those checks.
 - The current backend includes optional service-log `cost` and user notification threshold fields even though `PLAN.md` contains stale discussion around those areas. Do not remove them as "cleanup" unless asked.
 
 ## Phone Sync

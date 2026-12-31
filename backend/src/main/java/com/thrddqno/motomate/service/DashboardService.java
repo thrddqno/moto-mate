@@ -1,5 +1,9 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.entity.User;
+import com.thrddqno.motomate.exception.ResourceNotFoundException;
+import com.thrddqno.motomate.repository.UserRepository;
+import com.thrddqno.motomate.util.MaintenanceRules;
 import com.thrddqno.motomate.dto.response.DashboardItem;
 import com.thrddqno.motomate.dto.response.DashboardResponse;
 import com.thrddqno.motomate.entity.MaintenanceSchedule;
@@ -23,8 +27,7 @@ public class DashboardService {
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MotorcycleRepository motorcycleRepository;
 
-    @Value("${app.dashboard.due-soon-days:7}")
-    private int dueSoonDays;
+    private final UserRepository userRepository;
 
     public DashboardResponse getDashboard(UUID userId) {
         List<Motorcycle> motorcycles = motorcycleRepository.findByUserIdAndIsActive(userId, true);
@@ -39,10 +42,12 @@ public class DashboardService {
         List<DashboardItem> dueSoon = new ArrayList<>();
         List<DashboardItem> upcoming = new ArrayList<>();
 
+        User owner = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         LocalDate today = LocalDate.now();
 
         for (MaintenanceSchedule schedule : allSchedules) {
-            DashboardItem item = buildDashboardItem(schedule, today);
+            DashboardItem item = buildDashboardItem(schedule, today, owner);
             String status = item.getStatus();
 
             switch (status) {
@@ -61,37 +66,16 @@ public class DashboardService {
                 .build();
     }
 
-    private DashboardItem buildDashboardItem(MaintenanceSchedule schedule, LocalDate today) {
+    private DashboardItem buildDashboardItem(MaintenanceSchedule schedule, LocalDate today, User owner) {
         Motorcycle motorcycle = schedule.getMotorcycle();
         Integer currentMileage = motorcycle.getCurrentMileage();
 
-        Integer milesRemaining = null;
-        Long daysRemaining = null;
-        String status = "UPCOMING";
-
-        if (schedule.getIntervalType() == IntervalType.MILEAGE || schedule.getIntervalType() == IntervalType.BOTH) {
-            if (schedule.getNextDueMileage() != null) {
-                milesRemaining = schedule.getNextDueMileage() - currentMileage;
-                if (milesRemaining <= 0) {
-                    status = "OVERDUE";
-                } else if (milesRemaining <= 1000) {
-                    status = "DUE_SOON";
-                }
-            }
-        }
-
-        if (schedule.getIntervalType() == IntervalType.DATE || schedule.getIntervalType() == IntervalType.BOTH) {
-            if (schedule.getNextDueDate() != null) {
-                daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(today, schedule.getNextDueDate());
-                if (daysRemaining <= 0) {
-                    status = "OVERDUE";
-                } else if (daysRemaining <= dueSoonDays) {
-                    if (!"OVERDUE".equals(status)) {
-                        status = "DUE_SOON";
-                    }
-                }
-            }
-        }
+        Integer milesRemaining = schedule.getIntervalType() == IntervalType.DATE || schedule.getNextDueMileage() == null
+                ? null : schedule.getNextDueMileage() - currentMileage;
+        Long daysRemaining = schedule.getIntervalType() == IntervalType.MILEAGE
+                ? null : MaintenanceRules.daysUntil(today, schedule.getNextDueDate());
+        String status = MaintenanceRules.dueStatus(milesRemaining, schedule.getIntervalMileage(), daysRemaining,
+                owner.getReminderThresholdPercent(), owner.getReminderThresholdDays());
 
         return DashboardItem.builder()
                 .scheduleId(schedule.getId())

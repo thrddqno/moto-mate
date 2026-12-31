@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
 import java.time.LocalTime;
 
 @Data
@@ -18,4 +19,7 @@ public class UserProfileResponse {
     private LocalTime reminderDigestTime;
     private Integer reminderThresholdDays;
     private Integer reminderThresholdPercent;
+    /** Null until the first automatic backup. */
+    private Instant lastBackupAt;
+    private Long lastBackupBytes;
 }

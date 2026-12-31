@@ -9,8 +9,12 @@ public record SyncResponse(
         List<MotorcycleResponse> motorcycles,
         List<ScheduleResponse> schedules,
         List<ServiceLogResponse> serviceLogs,
+        List<OdometerReadingResponse> readings,
         List<TemplateResponse> templates,
-        UserProfileResponse profile) {
+        UserProfileResponse profile,
+        List<UUID> deletedIds,
+        UUID serverId,
+        UUID checkpoint) {
 
     public enum Status { APPLIED, SUPERSEDED, REJECTED }
 

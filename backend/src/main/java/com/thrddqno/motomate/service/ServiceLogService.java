@@ -1,5 +1,6 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.util.MaintenanceRules;
 import com.thrddqno.motomate.dto.request.CreateServiceLogRequest;
 import com.thrddqno.motomate.dto.response.CursorPageResponse;
 import com.thrddqno.motomate.dto.response.PagedResponse;
@@ -21,7 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -33,6 +33,7 @@ public class ServiceLogService {
     private final ServiceLogRepository serviceLogRepository;
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MotorcycleRepository motorcycleRepository;
+    private final RecalculationService recalculate;
 
     public List<ServiceLogResponse> getServiceLogsByMotorcycleId(UUID motorcycleId, UUID userId) {
         motorcycleRepository.findById(motorcycleId)
@@ -114,7 +115,10 @@ public class ServiceLogService {
                 .filter(m -> m.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("Motorcycle not found"));
 
-        MaintenanceSchedule schedule = scheduleRepository.findById(request.getScheduleId())
+        MaintenanceRules.requireNotFuture(request.getDateOfService());
+
+        // A service done before the phone learned that its task was removed still belongs in the history.
+        MaintenanceSchedule schedule = scheduleRepository.findByIdIncludingDeleted(request.getScheduleId())
                 .filter(s -> s.getMotorcycle().getId().equals(motorcycleId))
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
 
@@ -132,36 +136,15 @@ public class ServiceLogService {
 
         ServiceLog saved = serviceLogRepository.save(serviceLog);
 
-        // The most recently entered log sets the baseline, even when an older one arrives late from the phone.
-        if (!serviceLogRepository.existsByScheduleIdAndCreatedAtAfter(schedule.getId(), at)) {
-            updateScheduleLastPerformed(schedule, request.getMileageAtService(), request.getDateOfService(), at);
-        }
-
-        return toResponse(saved);
-    }
-
-    private void updateScheduleLastPerformed(MaintenanceSchedule schedule, Integer mileage, LocalDate date, Instant at) {
-        schedule.setLastServiceMileage(mileage);
-        schedule.setLastServiceDate(date);
-
-        if (schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.MILEAGE ||
-            schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.BOTH) {
-            if (schedule.getIntervalMileage() != null) {
-                schedule.setNextDueMileage(mileage + schedule.getIntervalMileage());
-            }
-        }
-
-        if (schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.DATE ||
-            schedule.getIntervalType() == com.thrddqno.motomate.enums.IntervalType.BOTH) {
-            if (schedule.getIntervalDays() != null) {
-                schedule.setNextDueDate(date.plusDays(schedule.getIntervalDays()));
-            }
-        }
-
+        recalculate.lastDone(schedule);
         if (schedule.getUpdatedAt().isBefore(at)) {
             schedule.setUpdatedAt(at);
         }
         scheduleRepository.save(schedule);
+        recalculate.odometer(motorcycle);
+        motorcycleRepository.save(motorcycle);
+
+        return toResponse(saved);
     }
 
     private ServiceLogResponse toResponse(ServiceLog serviceLog) {

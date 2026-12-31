@@ -16,7 +16,6 @@ import java.util.UUID;
 public interface ServiceLogRepository extends JpaRepository<ServiceLog, UUID> {
     List<ServiceLog> findByMotorcycleId(UUID motorcycleId);
     List<ServiceLog> findByScheduleId(UUID scheduleId);
-    boolean existsByScheduleIdAndCreatedAtAfter(UUID scheduleId, Instant createdAt);
 
     @Query("SELECT sl FROM ServiceLog sl " +
            "JOIN sl.schedule s " +

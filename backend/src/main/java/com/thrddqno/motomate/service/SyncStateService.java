@@ -1,0 +1,111 @@
+package com.thrddqno.motomate.service;
+
+import com.thrddqno.motomate.dto.request.SyncRequest;
+import com.thrddqno.motomate.exception.ServerMismatchException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** Keeps a phone from losing records to an empty, restored or different database. */
+@Service
+@RequiredArgsConstructor
+public class SyncStateService {
+
+    private final JdbcTemplate jdbc;
+
+    public UUID serverId() {
+        return jdbc.queryForObject("SELECT id FROM moto_mate.server_identity", UUID.class);
+    }
+
+    /** Runs before anything is applied, so a mismatched server also stays unchanged. */
+    public void requireMatch(SyncRequest request) {
+        if (request.serverId() == null) {
+            return;
+        }
+        boolean known = request.checkpoint() == null || Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM moto_mate.sync_checkpoints WHERE id = ?)", Boolean.class, request.checkpoint()));
+        if (!known || !request.serverId().equals(serverId())) {
+            throw new ServerMismatchException();
+        }
+    }
+
+    public UUID newCheckpoint() {
+        return jdbc.queryForObject("INSERT INTO moto_mate.sync_checkpoints DEFAULT VALUES RETURNING id", UUID.class);
+    }
+
+    /** Everything a snapshot leaves out because it, or its bike, was deleted. */
+    public List<UUID> deletedIds(UUID userId) {
+        return jdbc.queryForList("""
+                SELECT id FROM moto_mate.motorcycles WHERE user_id = ? AND deleted_at IS NOT NULL
+                UNION ALL SELECT x.id FROM moto_mate.maintenance_schedules x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id
+                    WHERE m.user_id = ? AND (x.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)
+                UNION ALL SELECT x.id FROM moto_mate.service_logs x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id
+                    WHERE m.user_id = ? AND (x.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)
+                UNION ALL SELECT x.id FROM moto_mate.odometer_readings x JOIN moto_mate.motorcycles m ON m.id = x.motorcycle_id
+                    WHERE m.user_id = ? AND (x.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)
+                """, UUID.class, userId, userId, userId, userId);
+    }
+
+    /** Adds records missing here and updates older ones. Never touches a newer or deleted record. */
+    @Transactional
+    public void restore(UUID userId, SyncRequest.Records r) {
+        for (var m : each(r.motorcycles())) {
+            jdbc.update("""
+                    INSERT INTO moto_mate.motorcycles AS t (id, user_id, name, make, model, year, license_plate, vin, notes,
+                        initial_mileage, current_mileage, is_active, image_url, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET name = excluded.name, make = excluded.make, model = excluded.model,
+                        year = excluded.year, license_plate = excluded.license_plate, vin = excluded.vin, notes = excluded.notes,
+                        is_active = excluded.is_active, updated_at = excluded.updated_at
+                    WHERE t.user_id = excluded.user_id AND t.deleted_at IS NULL AND t.updated_at < excluded.updated_at
+                    """, m.getId(), userId, m.getName(), m.getMake(), m.getModel(), m.getYear(), m.getLicensePlate(), m.getVin(),
+                    m.getNotes(), m.getInitialMileage(), m.getCurrentMileage(), m.getIsActive(), m.getImageUrl(),
+                    at(m.getCreatedAt()), at(m.getUpdatedAt()));
+        }
+        for (var s : each(r.schedules())) {
+            jdbc.update("""
+                    INSERT INTO moto_mate.maintenance_schedules AS t (id, motorcycle_id, template_id, interval_type, interval_mileage,
+                        interval_days, last_service_mileage, last_service_date, start_mileage, start_date, next_due_mileage,
+                        next_due_date, is_active, notifications_enabled, created_at, updated_at)
+                    SELECT ?, m.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ? FROM moto_mate.motorcycles m WHERE m.id = ? AND m.user_id = ?
+                    ON CONFLICT (id) DO UPDATE SET interval_type = excluded.interval_type, interval_mileage = excluded.interval_mileage,
+                        interval_days = excluded.interval_days, is_active = excluded.is_active, updated_at = excluded.updated_at
+                    WHERE t.motorcycle_id = excluded.motorcycle_id AND t.deleted_at IS NULL AND t.updated_at < excluded.updated_at
+                    """, s.getId(), s.getTemplateId(), s.getIntervalType().name(), s.getIntervalMileage(), s.getIntervalDays(),
+                    s.getLastServiceMileage(), s.getLastServiceDate(), s.getStartMileage(), s.getStartDate(), s.getNextDueMileage(),
+                    s.getNextDueDate(), s.getIsActive(), at(s.getCreatedAt()), at(s.getUpdatedAt()), s.getMotorcycleId(), userId);
+        }
+        for (var l : each(r.serviceLogs())) {
+            jdbc.update("""
+                    INSERT INTO moto_mate.service_logs (id, schedule_id, motorcycle_id, template_id, mileage_at_service,
+                        date_of_service, cost, notes, created_at)
+                    SELECT ?, s.id, s.motorcycle_id, s.template_id, ?, ?, ?, ?, ? FROM moto_mate.maintenance_schedules s
+                        JOIN moto_mate.motorcycles m ON m.id = s.motorcycle_id WHERE s.id = ? AND m.user_id = ?
+                    ON CONFLICT (id) DO NOTHING
+                    """, l.getId(), l.getMileageAtService(), l.getDateOfService(), l.getCost(), l.getNotes(), at(l.getCreatedAt()),
+                    l.getScheduleId(), userId);
+        }
+        for (var o : each(r.readings())) {
+            jdbc.update("""
+                    INSERT INTO moto_mate.odometer_readings (id, motorcycle_id, mileage, date_read, source, created_at, updated_at)
+                    SELECT ?, m.id, ?, ?, ?, ?, ? FROM moto_mate.motorcycles m WHERE m.id = ? AND m.user_id = ?
+                    ON CONFLICT (id) DO NOTHING
+                    """, o.id(), o.mileage(), o.dateRead(), o.source().name(), at(o.createdAt()), at(o.updatedAt()),
+                    o.motorcycleId(), userId);
+        }
+    }
+
+    private static <T> List<T> each(List<T> records) {
+        return records == null ? List.of() : records;
+    }
+
+    private static Timestamp at(Instant instant) {
+        return Timestamp.from(instant);
+    }
+}

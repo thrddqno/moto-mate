@@ -7,7 +7,6 @@ import com.thrddqno.motomate.dto.response.ScheduleResponse;
 import com.thrddqno.motomate.entity.MaintenanceSchedule;
 import com.thrddqno.motomate.entity.MaintenanceTemplate;
 import com.thrddqno.motomate.entity.Motorcycle;
-import com.thrddqno.motomate.enums.IntervalType;
 import com.thrddqno.motomate.exception.ResourceNotFoundException;
 import com.thrddqno.motomate.exception.SupersededException;
 import com.thrddqno.motomate.repository.MaintenanceScheduleRepository;
@@ -32,6 +31,7 @@ public class ScheduleService {
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MaintenanceTemplateRepository templateRepository;
     private final MotorcycleRepository motorcycleRepository;
+    private final RecalculationService recalculate;
 
     public List<ScheduleResponse> getSchedulesByMotorcycleId(UUID motorcycleId, UUID userId) {
         motorcycleRepository.findById(motorcycleId)
@@ -104,10 +104,12 @@ public class ScheduleService {
                 .intervalDays(request.getIntervalDays())
                 .lastServiceMileage(motorcycle.getCurrentMileage())
                 .lastServiceDate(today)
+                .startMileage(motorcycle.getCurrentMileage())
+                .startDate(today)
                 .isActive(true)
                 .build();
 
-        calculateNextDue(schedule, motorcycle.getCurrentMileage(), today);
+        recalculate.nextDue(schedule);
 
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
         return toResponse(saved);
@@ -147,7 +149,7 @@ public class ScheduleService {
             schedule.setIsActive(request.getIsActive());
         }
 
-        calculateNextDue(schedule, schedule.getLastServiceMileage(), schedule.getLastServiceDate());
+        recalculate.nextDue(schedule);
         schedule.setUpdatedAt(at);
 
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
@@ -177,22 +179,6 @@ public class ScheduleService {
         scheduleRepository.save(schedule);
     }
 
-    private void calculateNextDue(MaintenanceSchedule schedule, Integer currentMileage, LocalDate currentDate) {
-        IntervalType intervalType = schedule.getIntervalType();
-
-        if (intervalType == IntervalType.MILEAGE || intervalType == IntervalType.BOTH) {
-            if (schedule.getIntervalMileage() != null) {
-                schedule.setNextDueMileage(currentMileage + schedule.getIntervalMileage());
-            }
-        }
-
-        if (intervalType == IntervalType.DATE || intervalType == IntervalType.BOTH) {
-            if (schedule.getIntervalDays() != null) {
-                schedule.setNextDueDate(currentDate.plusDays(schedule.getIntervalDays()));
-            }
-        }
-    }
-
     private ScheduleResponse toResponse(MaintenanceSchedule schedule) {
         return ScheduleResponse.builder()
                 .id(schedule.getId())
@@ -204,6 +190,8 @@ public class ScheduleService {
                 .intervalDays(schedule.getIntervalDays())
                 .lastServiceMileage(schedule.getLastServiceMileage())
                 .lastServiceDate(schedule.getLastServiceDate())
+                .startMileage(schedule.getStartMileage())
+                .startDate(schedule.getStartDate())
                 .nextDueMileage(schedule.getNextDueMileage())
                 .nextDueDate(schedule.getNextDueDate())
                 .isActive(schedule.getIsActive())

@@ -1,8 +1,9 @@
 package com.thrddqno.motomate.service;
 
+import com.thrddqno.motomate.repository.OdometerReadingRepository;
+import java.time.LocalDate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.thrddqno.motomate.dto.request.CreateMotorcycleRequest;
-import com.thrddqno.motomate.dto.request.UpdateMileageRequest;
 import com.thrddqno.motomate.dto.response.MotorcycleResponse;
 import com.thrddqno.motomate.entity.Motorcycle;
 import com.thrddqno.motomate.entity.User;
@@ -25,6 +26,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +47,12 @@ class MotorcycleServiceTest {
 
     @Mock
     private MaintenanceTemplateRepository templateRepository;
+
+    @Mock
+    private OdometerReadingRepository readingRepository;
+
+    @Mock
+    private OdometerService odometerService;
 
     @InjectMocks
     private MotorcycleService motorcycleService;
@@ -140,16 +149,14 @@ class MotorcycleServiceTest {
     }
 
     @Test
-    void updateMileage_updatesCurrentMileage() {
-        when(motorcycleRepository.findById(motorcycle.getId()))
-                .thenReturn(Optional.of(motorcycle));
-        when(motorcycleRepository.save(any(Motorcycle.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+    void updateMileage_addsAReadingAndLeavesTheDetailsAlone() {
+        when(motorcycleRepository.findById(motorcycle.getId())).thenReturn(Optional.of(motorcycle));
 
-        MotorcycleResponse response = motorcycleService.updateMileage(motorcycle.getId(), 6000, user.getId());
+        motorcycleService.updateMileage(motorcycle.getId(), 6000, user.getId());
 
-        assertNotNull(response);
-        assertEquals(6000, response.getCurrentMileage());
+        verify(odometerService).createReading(eq(motorcycle.getId()),
+                argThat(r -> r.mileage() == 6000 && r.dateRead().equals(LocalDate.now())), eq(user.getId()), any(), any());
+        verify(motorcycleRepository, never()).save(any());
     }
 
     @Test
