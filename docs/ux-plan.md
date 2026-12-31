@@ -1001,6 +1001,13 @@ Built on 31 December 2026, not yet deployed. Differences from the plan:
 - Monthly totals equal the sum of the entries listed.
 - A date filter finds a record that wasn't on the first page.
 
+*As built.*
+- No backend change. Site and phone run the same page code and already hold every record, so fuel economy and totals are worked out there, once, in `web/src/fuel.ts`. Its cases are in `rules-cases.json`.
+- With "All bikes", each bike has its own average.
+- "Distance" in the table is the measured stretch, so distance ÷ litres since the last full tank gives the figure beside it.
+- Charts use blue for fuel and plum for services, because amber means action. Both were checked for colour blindness and against both card colours.
+- "Copy to a new entry" fills in a new form. The refused change stays listed until you discard it.
+
 ### Phase 5: Polish
 
 - Section 7 applied throughout: colour use, field borders, text sizes, wording, errors, motion. Delete unused components. Update `DESIGN.md`, `AGENTS.md`, `README.md` and `API.md`.
